@@ -1,0 +1,249 @@
+# ============================================================
+#  Образы арморстендов: поза + броня для каждого места каждого топа.
+#  Углы — в градусах [x, y, z]. Голова стенда всегда = голова игрока на этом месте.
+#  Предмет: строка с материалом ("GOLD_INGOT") или объект:
+#    material: LEATHER_CHESTPLATE   # https://jd.papermc.io/paper/1.21.4/org/bukkit/Material.html
+#    color: "#E5C158"               # только для кожаной брони
+#    trim: "sentry:gold"            # узор:материал (https://minecraft.wiki/w/Smithing_Template)
+#    glint: true                    # зачарованное свечение
+#  Слоты: chest, legs, boots, hand, offhand. "none" = пусто.
+#  Для мест, которых нет в presets, поза генерируется детерминированно (уникальна для типа+места),
+#  а броня берётся из секции fallback.
+# ============================================================
+presets:
+  balance:
+    1:
+      pose:
+        head: [-12, 0, 0]
+        body: [0, 0, 0]
+        right-arm: [-160, -25, 0]
+        left-arm: [-160, 25, 0]
+        right-leg: [0, 0, 0]
+        left-leg: [0, 0, 0]
+      equipment:
+        chest: {material: GOLDEN_CHESTPLATE, trim: "sentry:diamond", glint: true}
+        legs: {material: GOLDEN_LEGGINGS, trim: "sentry:diamond"}
+        boots: {material: GOLDEN_BOOTS, glint: true}
+        hand: GOLD_BLOCK
+        offhand: EMERALD_BLOCK
+    2:
+      pose:
+        head: [5, -15, 0]
+        body: [0, -5, 0]
+        right-arm: [-95, -10, 0]
+        left-arm: [-20, 0, 10]
+        right-leg: [5, 0, 0]
+        left-leg: [-5, 0, 0]
+      equipment:
+        chest: {material: GOLDEN_CHESTPLATE, trim: "vex:emerald"}
+        legs: {material: LEATHER_LEGGINGS, color: "#D4AF37"}
+        boots: GOLDEN_BOOTS
+        hand: GOLD_INGOT
+        offhand: EMERALD
+    3:
+      pose:
+        head: [0, 20, 0]
+        body: [0, 5, 0]
+        right-arm: [-30, 0, -25]
+        left-arm: [-100, 20, 0]
+        right-leg: [0, 0, 5]
+        left-leg: [0, 0, -5]
+      equipment:
+        chest: {material: LEATHER_CHESTPLATE, color: "#E5C158", trim: "coast:gold"}
+        legs: GOLDEN_LEGGINGS
+        boots: {material: LEATHER_BOOTS, color: "#E5C158"}
+        hand: EMERALD
+        offhand: GOLD_NUGGET
+    4:
+      pose:
+        head: [8, 0, 8]
+        body: [0, 0, 0]
+        right-arm: [-60, -40, 0]
+        left-arm: [-60, 40, 0]
+        right-leg: [10, 0, 0]
+        left-leg: [-10, 0, 0]
+      equipment:
+        chest: {material: LEATHER_CHESTPLATE, color: "#C9A227"}
+        legs: {material: LEATHER_LEGGINGS, color: "#8A6E1E"}
+        boots: GOLDEN_BOOTS
+        hand: GOLD_NUGGET
+        offhand: none
+    5:
+      pose:
+        head: [-5, -30, 0]
+        body: [0, -10, 0]
+        right-arm: [-140, -10, 20]
+        left-arm: [10, 0, -10]
+        right-leg: [0, 0, 0]
+        left-leg: [0, 0, 0]
+      equipment:
+        chest: {material: LEATHER_CHESTPLATE, color: "#B08D2A", trim: "dune:gold"}
+        legs: {material: LEATHER_LEGGINGS, color: "#B08D2A"}
+        boots: {material: LEATHER_BOOTS, color: "#7A5C10"}
+        hand: SUNFLOWER
+        offhand: none
+
+  kills:
+    1:
+      pose:
+        head: [15, 0, 0]
+        body: [0, 0, 0]
+        right-arm: [-170, 0, -15]
+        left-arm: [-25, 0, 20]
+        right-leg: [-15, 0, 0]
+        left-leg: [15, 0, 0]
+      equipment:
+        chest: {material: NETHERITE_CHESTPLATE, trim: "rib:redstone", glint: true}
+        legs: {material: NETHERITE_LEGGINGS, trim: "rib:redstone"}
+        boots: NETHERITE_BOOTS
+        hand: {material: NETHERITE_SWORD, glint: true}
+        offhand: SHIELD
+    2:
+      pose:
+        head: [0, -10, 0]
+        body: [0, -10, 0]
+        right-arm: [-90, -20, 0]
+        left-arm: [-80, 30, 0]
+        right-leg: [0, 0, 0]
+        left-leg: [0, 0, 0]
+      equipment:
+        chest: {material: DIAMOND_CHESTPLATE, trim: "eye:redstone"}
+        legs: IRON_LEGGINGS
+        boots: DIAMOND_BOOTS
+        hand: DIAMOND_SWORD
+        offhand: SHIELD
+    3:
+      pose:
+        head: [0, 25, 0]
+        body: [0, 10, 0]
+        right-arm: [-95, -25, 0]
+        left-arm: [-95, -5, 0]
+        right-leg: [0, 0, 0]
+        left-leg: [0, 0, 0]
+      equipment:
+        chest: {material: IRON_CHESTPLATE, trim: "wild:copper"}
+        legs: IRON_LEGGINGS
+        boots: IRON_BOOTS
+        hand: BOW
+        offhand: ARROW
+    4:
+      pose:
+        head: [10, -20, 0]
+        body: [0, 0, 0]
+        right-arm: [-120, 0, -30]
+        left-arm: [0, 0, 15]
+        right-leg: [0, 0, 10]
+        left-leg: [0, 0, -10]
+      equipment:
+        chest: CHAINMAIL_CHESTPLATE
+        legs: CHAINMAIL_LEGGINGS
+        boots: IRON_BOOTS
+        hand: IRON_AXE
+        offhand: none
+    5:
+      pose:
+        head: [-5, 10, 0]
+        body: [0, 0, 0]
+        right-arm: [-45, 0, -10]
+        left-arm: [-45, 0, 10]
+        right-leg: [-10, 0, 0]
+        left-leg: [10, 0, 0]
+      equipment:
+        chest: {material: LEATHER_CHESTPLATE, color: "#B02E26"}
+        legs: {material: LEATHER_LEGGINGS, color: "#5E1A15"}
+        boots: {material: LEATHER_BOOTS, color: "#5E1A15"}
+        hand: STONE_SWORD
+        offhand: none
+
+  playtime:
+    1:
+      pose:
+        head: [-10, 0, 0]
+        body: [0, 0, 0]
+        right-arm: [-120, -30, 0]
+        left-arm: [-120, 30, 0]
+        right-leg: [0, 0, 0]
+        left-leg: [0, 0, 0]
+      equipment:
+        chest: {material: DIAMOND_CHESTPLATE, trim: "tide:lapis", glint: true}
+        legs: {material: DIAMOND_LEGGINGS, trim: "tide:lapis"}
+        boots: DIAMOND_BOOTS
+        hand: {material: CLOCK, glint: true}
+        offhand: CLOCK
+    2:
+      pose:
+        head: [10, 15, 0]
+        body: [0, 5, 0]
+        right-arm: [-100, 0, 0]
+        left-arm: [-10, 0, 10]
+        right-leg: [0, 0, 5]
+        left-leg: [0, 0, -5]
+      equipment:
+        chest: {material: IRON_CHESTPLATE, trim: "wayfinder:lapis"}
+        legs: {material: LEATHER_LEGGINGS, color: "#3C44AA"}
+        boots: IRON_BOOTS
+        hand: COMPASS
+        offhand: none
+    3:
+      pose:
+        head: [20, 0, 0]
+        body: [0, 0, 0]
+        right-arm: [-80, -15, 0]
+        left-arm: [-80, 15, 0]
+        right-leg: [0, 0, 0]
+        left-leg: [0, 0, 0]
+      equipment:
+        chest: {material: CHAINMAIL_CHESTPLATE, trim: "silence:amethyst"}
+        legs: CHAINMAIL_LEGGINGS
+        boots: {material: LEATHER_BOOTS, color: "#3C44AA"}
+        hand: BOOK
+        offhand: none
+    4:
+      pose:
+        head: [0, -25, 0]
+        body: [0, -10, 0]
+        right-arm: [-70, -60, 0]
+        left-arm: [0, 0, 10]
+        right-leg: [5, 0, 0]
+        left-leg: [-5, 0, 0]
+      equipment:
+        chest: {material: LEATHER_CHESTPLATE, color: "#5E7C16"}
+        legs: {material: LEATHER_LEGGINGS, color: "#3B5E0D"}
+        boots: {material: LEATHER_BOOTS, color: "#3B5E0D"}
+        hand: SPYGLASS
+        offhand: none
+    5:
+      pose:
+        head: [0, 0, -10]
+        body: [0, 0, 0]
+        right-arm: [-30, 0, -30]
+        left-arm: [-30, 0, 30]
+        right-leg: [0, 0, 0]
+        left-leg: [0, 0, 0]
+      equipment:
+        chest: {material: LEATHER_CHESTPLATE, color: "#169C9C"}
+        legs: {material: LEATHER_LEGGINGS, color: "#169C9C"}
+        boots: {material: LEATHER_BOOTS, color: "#0E6B6B"}
+        hand: MAP
+        offhand: none
+
+# Броня для мест без явного пресета (поза генерируется автоматически)
+fallback:
+  balance:
+    chest: {material: LEATHER_CHESTPLATE, color: "#9C8236"}
+    legs: {material: LEATHER_LEGGINGS, color: "#9C8236"}
+    boots: {material: LEATHER_BOOTS, color: "#6E5A20"}
+    hand: GOLD_NUGGET
+    offhand: none
+  kills:
+    chest: {material: LEATHER_CHESTPLATE, color: "#7A2A22"}
+    legs: {material: LEATHER_LEGGINGS, color: "#7A2A22"}
+    boots: {material: LEATHER_BOOTS, color: "#4A1A14"}
+    hand: WOODEN_SWORD
+    offhand: none
+  playtime:
+    chest: {material: LEATHER_CHESTPLATE, color: "#2C6E8A"}
+    legs: {material: LEATHER_LEGGINGS, color: "#2C6E8A"}
+    boots: {material: LEATHER_BOOTS, color: "#1C4A5E"}
+    hand: CLOCK
+    offhand: none

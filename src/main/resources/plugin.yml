@@ -1,0 +1,58 @@
+name: kTops
+version: '${project.version}'
+main: com.kaboomenko.ktops.KTopsPlugin
+api-version: '1.21'
+author: kaboomenko
+description: Топы по балансу, киллам и наигранному времени — арморстенды, голограммы, команды.
+softdepend: [Vault, Essentials]
+
+# Драйвер SQLite скачивается сервером с Maven Central при первом запуске.
+libraries:
+  - org.xerial:sqlite-jdbc:3.53.4.0
+
+commands:
+  baltop:
+    description: Топ по балансу
+    usage: /<command> [страница]
+    aliases: [balancetop, moneytop]
+    permission: ktops.top.balance
+    permission-message: "§cНедостаточно прав."
+  killtop:
+    description: Топ по киллам
+    usage: /<command> [страница]
+    aliases: [killstop, topkills]
+    permission: ktops.top.kills
+    permission-message: "§cНедостаточно прав."
+  onlinetop:
+    description: Топ по наигранному времени
+    usage: /<command> [страница]
+    aliases: [playtimetop, timetop]
+    permission: ktops.top.playtime
+    permission-message: "§cНедостаточно прав."
+  ktops:
+    description: Управление kTops
+    usage: /<command> help
+    aliases: [ktop]
+    permission: ktops.admin
+    permission-message: "§cНедостаточно прав."
+
+permissions:
+  ktops.top.*:
+    description: Доступ ко всем командам топов
+    default: true
+    children:
+      ktops.top.balance: true
+      ktops.top.kills: true
+      ktops.top.playtime: true
+  ktops.top.balance:
+    default: true
+  ktops.top.kills:
+    default: true
+  ktops.top.playtime:
+    default: true
+  ktops.admin:
+    description: Управление голограммами и стендами
+    default: op
+  ktops.hidden:
+    description: Игрок с этим правом не попадает в топы
+    default: false

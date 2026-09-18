@@ -1,0 +1,134 @@
+# ============================================================
+#  kTops — топы по балансу / киллам / наигранному времени
+#  Все тексты — в формате MiniMessage (https://docs.advntr.dev/minimessage/format.html)
+# ============================================================
+
+top:
+  # Строк на странице в /baltop, /killtop, /onlinetop
+  page-size: 10
+  # Максимум страниц (глубина топа для команд = page-size * max-pages)
+  max-pages: 10
+  # Показывать игроку его собственное место под топом
+  show-your-place: true
+  # Не показывать игроков с нулевым значением (0 киллов, 0 баланс, 0 минут)
+  hide-zero-values: true
+
+balance:
+  enabled: true
+  # Сколько ОНЛАЙН-игроков опрашивать через Vault за один тик (round-robin).
+  # 15 в тик при 300 онлайне = каждый игрок обновляется раз в секунду.
+  online-batch-per-tick: 15
+  # Как часто перечитывать балансы ОФФЛАЙН-игроков (они меняются только админ-командами). 0 = никогда.
+  offline-rescan-minutes: 15
+  # Сколько оффлайн-игроков читать за тик во время пересканирования
+  offline-batch-per-tick: 2
+  # Если стоит EssentialsX — обновлять топ мгновенно по событию UserBalanceUpdateEvent
+  essentials-events: true
+  # Опрашивать ли Vault для онлайн-игроков, когда EssentialsX-события уже работают (обычно не нужно)
+  poll-online-when-essentials-hooked: false
+  # Формат суммы: vault (как форматирует экономика) | compact (1.2M) | decimal (по шаблону ниже)
+  format: vault
+  decimal-pattern: "#,##0.##"
+  compact-decimals: 1
+  # Префикс/суффикс для compact и decimal
+  prefix: ""
+  suffix: "$"
+
+kills:
+  enabled: true
+  # Анти-фарм: не засчитывать повторное убийство того же игрока раньше, чем через N секунд. 0 = выкл.
+  same-victim-cooldown-seconds: 0
+
+playtime:
+  enabled: true
+  # Плейсхолдеры: {days} {hours} {minutes} {total_hours} {total_minutes}
+  format: "{days}д {hours}ч {minutes}м"
+  # Формат, когда дней 0 (пусто = использовать format)
+  format-no-days: "{hours}ч {minutes}м"
+  # При первом входе игрока взять ванильную статистику (киллы и время) как стартовые значения
+  import-vanilla-on-first-join: true
+
+display:
+  # Как часто проверять, изменился ли топ, и обновлять голограммы/стенды (в тиках)
+  refresh-ticks: 20
+  # Ставить дисплеи в центр блока при создании
+  snap-to-block-center: true
+
+  hologram:
+    # Высота над ногами игрока при /ktops holo create
+    create-y-offset: 1.8
+    # Дальность видимости (множитель, 1.0 ≈ 64 блока)
+    view-range: 1.0
+    see-through: false
+    shadow: true
+    # default | none | "#AARRGGBB"
+    background: default
+    line-width: 250
+    scale: 1.0
+    full-bright: true
+    # LEFT | CENTER | RIGHT
+    alignment: CENTER
+    formats:
+      # Голограмма на несколько мест (например 1-10). Плейсхолдеры: <top> <place> <player> <value>
+      default:
+        header:
+          - "<gold><bold><top></bold>"
+        footer: []
+        line: "<yellow>#<place> <white><player> <dark_gray>» <aqua><value>"
+        empty-line: "<yellow>#<place> <dark_gray>» <gray>пусто"
+      # Голограмма на одно место
+      single:
+        header:
+          - "<gold><bold><top></bold>"
+        footer: []
+        line: "<yellow>#<place> <white><player><newline><aqua><value>"
+        empty-line: "<yellow>#<place><newline><gray>пусто"
+      # Переопределения для конкретного топа (ключи те же, что в default/single):
+      # balance: { ... }
+      # balance-single: { ... }
+      # kills: { ... }
+      # playtime: { ... }
+
+  stand:
+    # Запрещать игрокам ломать/менять броню на стендах
+    protect: true
+    # Предмет-голова для пустого места
+    empty-head: SKELETON_SKULL
+    # Подпись над стендом (отдельный TextDisplay)
+    label:
+      enabled: true
+      offset: 1.15
+      view-range: 0.6
+      background: none
+      scale: 0.9
+      shadow: true
+      see-through: false
+      line-width: 200
+      full-bright: true
+      alignment: CENTER
+      lines:
+        - "<yellow>#<place> <white><player>"
+        - "<aqua><value>"
+      empty-lines:
+        - "<yellow>#<place> <gray>пусто"
+
+heads:
+  # Скины сохраняются при входе игрока (бесплатно). Для игроков, которые ещё не заходили
+  # после установки плагина, можно запросить скин у Mojang (1 запрос за раз, асинхронно).
+  fetch-from-mojang: true
+  lookup-interval-ticks: 40
+  # Через сколько минут повторить неудачный запрос
+  retry-minutes: 30
+
+storage:
+  # Интервал асинхронного сохранения изменённых записей в SQLite (секунды)
+  save-interval-seconds: 60
+
+import:
+  # /ktops import: сколько оффлайн-игроков обрабатывать за тик (чтение файлов статистики)
+  batch-per-tick: 5
+
+# Игроки, которых никогда не показывать в топах (также право ktops.hidden)
+excluded:
+  names: []
+  uuids: []

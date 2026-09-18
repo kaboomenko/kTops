@@ -1,0 +1,53 @@
+package com.kaboomenko.ktops.display;
+
+import com.kaboomenko.ktops.KTopsPlugin;
+import com.kaboomenko.ktops.top.Snapshot;
+import com.kaboomenko.ktops.top.TopType;
+
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Единственная периодическая задача отрисовки: если версия топа не изменилась — ничего не делает.
+ * Каждый дисплей дополнительно сам сравнивает свой последний отрисованный текст.
+ */
+public final class DisplayUpdater {
+
+    private final KTopsPlugin plugin;
+    private final long[] lastVersion = new long[TopType.all().length];
+    private int healCounter;
+
+    public DisplayUpdater(KTopsPlugin plugin) {
+        this.plugin = plugin;
+        reset();
+    }
+
+    public void reset() {
+        Arrays.fill(lastVersion, -1L);
+    }
+
+    public void tick() {
+        DisplayRegistry registry = plugin.displayRegistry();
+        // Раз в ~10 обновлений проверяем, не удалил ли кто-то наши сущности.
+        if (++healCounter >= 10) {
+            healCounter = 0;
+            registry.healAll();
+        }
+        for (TopType type : TopType.all()) {
+            List<AbstractDisplay> list = registry.byType(type);
+            if (list.isEmpty()) {
+                continue;
+            }
+            Snapshot snapshot = plugin.topManager().snapshot(type);
+            if (snapshot.version() == lastVersion[type.ordinal()]) {
+                continue;
+            }
+            lastVersion[type.ordinal()] = snapshot.version();
+            for (AbstractDisplay d : list) {
+                if (d.isSpawned()) {
+                    d.render(snapshot);
+                }
+            }
+        }
+    }
+}

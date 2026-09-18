@@ -1,0 +1,235 @@
+package com.kaboomenko.ktops;
+
+import com.kaboomenko.ktops.collect.BalanceCollector;
+import com.kaboomenko.ktops.collect.ImportTask;
+import com.kaboomenko.ktops.collect.KillTracker;
+import com.kaboomenko.ktops.collect.OnlineTicker;
+import com.kaboomenko.ktops.collect.PlayerListener;
+import com.kaboomenko.ktops.collect.PlaytimeTracker;
+import com.kaboomenko.ktops.command.AdminCommand;
+import com.kaboomenko.ktops.command.TopCommand;
+import com.kaboomenko.ktops.config.Messages;
+import com.kaboomenko.ktops.config.Settings;
+import com.kaboomenko.ktops.data.PlayerRecord;
+import com.kaboomenko.ktops.data.RowSnapshot;
+import com.kaboomenko.ktops.data.SqliteStorage;
+import com.kaboomenko.ktops.display.DisplayRegistry;
+import com.kaboomenko.ktops.display.DisplayUpdater;
+import com.kaboomenko.ktops.display.HeadCache;
+import com.kaboomenko.ktops.display.StandPresets;
+import com.kaboomenko.ktops.top.TopManager;
+import com.kaboomenko.ktops.top.TopType;
+import com.kaboomenko.ktops.top.ValueFormatter;
+import org.bukkit.NamespacedKey;
+import org.bukkit.command.PluginCommand;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.PluginManager;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitScheduler;
+import org.bukkit.scheduler.BukkitTask;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+
+public final class KTopsPlugin extends JavaPlugin {
+
+    private NamespacedKey markerKey;
+    private Settings settings;
+    private Messages messages;
+    private SqliteStorage storage;
+    private TopManager topManager;
+    private ValueFormatter formatter;
+    private BalanceCollector balanceCollector;
+    private PlaytimeTracker playtimeTracker;
+    private KillTracker killTracker;
+    private OnlineTicker onlineTicker;
+    private PlayerListener playerListener;
+    private ImportTask importTask;
+    private HeadCache headCache;
+    private StandPresets standPresets;
+    private DisplayRegistry displayRegistry;
+    private DisplayUpdater displayUpdater;
+    private final List<BukkitTask> tasks = new ArrayList<>();
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        markerKey = new NamespacedKey(this, "display");
+        settings = Settings.load(getConfig());
+        messages = Messages.load(this);
+
+        storage = new SqliteStorage(getSLF4JLogger(), new File(getDataFolder(), "data.db"));
+        List<PlayerRecord> loaded;
+        try {
+            storage.open();
+            loaded = storage.loadAll();
+        } catch (Exception e) {
+            getSLF4JLogger().error("Не удалось открыть базу данных — плагин отключён", e);
+            storage.close();
+            storage = null;
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+
+        topManager = new TopManager(settings.commandDepth(), settings.hideZeroValues, settings.excludedNames, settings.excludedUuids);
+        topManager.loadAll(loaded);
+        getSLF4JLogger().info("Загружено записей игроков: {}", loaded.size());
+
+        balanceCollector = new BalanceCollector(this);
+        formatter = new ValueFormatter(settings, balanceCollector::economy);
+        playtimeTracker = new PlaytimeTracker(this);
+        killTracker = new KillTracker(this);
+        onlineTicker = new OnlineTicker(this);
+        playerListener = new PlayerListener(this);
+        importTask = new ImportTask(this);
+        headCache = new HeadCache(this);
+        standPresets = StandPresets.load(this);
+        displayRegistry = new DisplayRegistry(this);
+        displayUpdater = new DisplayUpdater(this);
+
+        PluginManager pm = getServer().getPluginManager();
+        pm.registerEvents(playerListener, this);
+        pm.registerEvents(killTracker, this);
+        pm.registerEvents(balanceCollector, this);
+        pm.registerEvents(displayRegistry, this);
+        balanceCollector.hookEconomy();
+
+        registerCommand("baltop", new TopCommand(this, TopType.BALANCE));
+        registerCommand("killtop", new TopCommand(this, TopType.KILLS));
+        registerCommand("onlinetop", new TopCommand(this, TopType.PLAYTIME));
+        registerCommand("ktops", new AdminCommand(this));
+
+        // /reload или горячее включение: игроки уже онлайн
+        for (Player player : getServer().getOnlinePlayers()) {
+            playerListener.handleJoin(player);
+        }
+
+        displayRegistry.load();
+        displayRegistry.updateDepth();
+        displayRegistry.spawnAll();
+        startTasks();
+        getSLF4JLogger().info("kTops включён");
+    }
+
+    @Override
+    public void onDisable() {
+        stopTasks();
+        if (displayRegistry != null) {
+            displayRegistry.despawnAll();
+        }
+        if (topManager != null) {
+            long now = System.currentTimeMillis();
+            for (Player player : getServer().getOnlinePlayers()) {
+                PlayerRecord record = topManager.get(player.getUniqueId());
+                if (record == null) {
+                    continue;
+                }
+                playtimeTracker.finish(record, now);
+                try {
+                    balanceCollector.poll(player, record);
+                } catch (Throwable ignored) {
+                    // экономика уже могла выключиться
+                }
+                topManager.touchLastSeen(record, now);
+            }
+        }
+        if (storage != null) {
+            if (topManager != null) {
+                List<RowSnapshot> rows = topManager.drainDirty();
+                if (!rows.isEmpty()) {
+                    storage.saveAsync(rows);
+                    getSLF4JLogger().info("Сохраняем записей: {}", rows.size());
+                }
+            }
+            storage.close();
+            storage = null;
+        }
+    }
+
+    /** /ktops reload: перечитать конфиги, пересоздать дисплеи, перезапустить задачи. */
+    public void reload() {
+        reloadConfig();
+        settings = Settings.load(getConfig());
+        messages = Messages.load(this);
+        formatter.reload(settings);
+        standPresets = StandPresets.load(this);
+        topManager.applySettings(settings.hideZeroValues, settings.excludedNames, settings.excludedUuids);
+        headCache.clear();
+        balanceCollector.hookEconomy();
+        displayRegistry.updateDepth();
+        displayRegistry.respawnAll();
+        displayUpdater.reset();
+        stopTasks();
+        startTasks();
+    }
+
+    private void startTasks() {
+        BukkitScheduler scheduler = getServer().getScheduler();
+        tasks.add(scheduler.runTaskTimer(this, this::tick, 1L, 1L));
+        tasks.add(scheduler.runTaskTimer(this, displayUpdater::tick, settings.refreshTicks, settings.refreshTicks));
+        long saveTicks = settings.saveIntervalSeconds * 20L;
+        tasks.add(scheduler.runTaskTimer(this, this::flushDirty, saveTicks, saveTicks));
+    }
+
+    private void stopTasks() {
+        for (BukkitTask task : tasks) {
+            task.cancel();
+        }
+        tasks.clear();
+    }
+
+    /** Одна задача на тик: батчи онлайна, оффлайн-скан балансов, головы, импорт. */
+    private void tick() {
+        long now = System.currentTimeMillis();
+        onlineTicker.tick(now);
+        balanceCollector.tickOffline(now);
+        headCache.tick(now);
+        importTask.tick();
+    }
+
+    private void flushDirty() {
+        List<RowSnapshot> rows = topManager.drainDirty();
+        if (rows.isEmpty()) {
+            return;
+        }
+        storage.saveAsync(rows).whenComplete((v, error) -> {
+            if (error != null) {
+                getSLF4JLogger().error("Ошибка сохранения в SQLite, записи будут повторены", error);
+                try {
+                    getServer().getScheduler().runTask(this, () -> topManager.requeueDirty(rows));
+                } catch (IllegalStateException | IllegalArgumentException ignored) {
+                    // плагин выключается
+                }
+            }
+        });
+    }
+
+    private void registerCommand(String name, org.bukkit.command.TabExecutor executor) {
+        PluginCommand command = getCommand(name);
+        if (command == null) {
+            getSLF4JLogger().error("Команда {} не объявлена в plugin.yml", name);
+            return;
+        }
+        command.setExecutor(executor);
+        command.setTabCompleter(executor);
+    }
+
+    // ---- доступ к компонентам ----
+
+    public NamespacedKey markerKey() { return markerKey; }
+    public Settings settings() { return settings; }
+    public Messages messages() { return messages; }
+    public SqliteStorage storage() { return storage; }
+    public TopManager topManager() { return topManager; }
+    public ValueFormatter formatter() { return formatter; }
+    public BalanceCollector balanceCollector() { return balanceCollector; }
+    public PlaytimeTracker playtimeTracker() { return playtimeTracker; }
+    public KillTracker killTracker() { return killTracker; }
+    public OnlineTicker onlineTicker() { return onlineTicker; }
+    public ImportTask importTask() { return importTask; }
+    public HeadCache headCache() { return headCache; }
+    public StandPresets standPresets() { return standPresets; }
+    public DisplayRegistry displayRegistry() { return displayRegistry; }
+    public DisplayUpdater displayUpdater() { return displayUpdater; }
+}
