@@ -22,10 +22,14 @@ balance:
   offline-rescan-minutes: 15
   # Сколько оффлайн-игроков читать за тик во время пересканирования
   offline-batch-per-tick: 2
+  # Лимит времени на тик для оффлайн-скана (экономика может читать игроков с диска)
+  offline-max-millis-per-tick: 1.0
   # Если стоит EssentialsX — обновлять топ мгновенно по событию UserBalanceUpdateEvent
   essentials-events: true
   # Опрашивать ли Vault для онлайн-игроков, когда EssentialsX-события уже работают (обычно не нужно)
   poll-online-when-essentials-hooked: false
+  # Плановый оффлайн-скан при EssentialsX-хуке (события приходят и для оффлайн-игроков, обычно не нужен; /ktops refresh работает всегда)
+  offline-rescan-when-essentials-hooked: false
   # Формат суммы: vault (как форматирует экономика) | compact (1.2M) | decimal (по шаблону ниже)
   format: vault
   decimal-pattern: "#,##0.##"
@@ -127,6 +131,8 @@ storage:
 import:
   # /ktops import: сколько оффлайн-игроков обрабатывать за тик (чтение файлов статистики)
   batch-per-tick: 5
+  # Лимит времени на тик для импорта (на игрока приходится несколько чтений с диска)
+  max-millis-per-tick: 2.0
 
 # Игроки, которых никогда не показывать в топах (также право ktops.hidden)
 excluded:

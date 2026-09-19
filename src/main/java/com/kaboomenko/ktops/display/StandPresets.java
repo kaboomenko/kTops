@@ -165,6 +165,11 @@ public final class StandPresets {
         Material material = Material.matchMaterial(name.toUpperCase(Locale.ROOT));
         if (material == null) {
             logger.warn("stands.yml: неизвестный материал '{}' ({})", name, path);
+            return null;
+        }
+        if (!material.isItem()) {
+            logger.warn("stands.yml: материал '{}' не является предметом и не может быть надет ({})", name, path);
+            return null;
         }
         return material;
     }

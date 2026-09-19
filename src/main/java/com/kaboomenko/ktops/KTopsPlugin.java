@@ -23,6 +23,7 @@ import com.kaboomenko.ktops.top.ValueFormatter;
 import org.bukkit.NamespacedKey;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitScheduler;
@@ -57,6 +58,7 @@ public final class KTopsPlugin extends JavaPlugin {
         saveDefaultConfig();
         markerKey = new NamespacedKey(this, "display");
         settings = Settings.load(getConfig());
+        logSettingsWarnings();
         messages = Messages.load(this);
 
         storage = new SqliteStorage(getSLF4JLogger(), new File(getDataFolder(), "data.db"));
@@ -138,8 +140,13 @@ public final class KTopsPlugin extends JavaPlugin {
             if (topManager != null) {
                 List<RowSnapshot> rows = topManager.drainDirty();
                 if (!rows.isEmpty()) {
-                    storage.saveAsync(rows);
                     getSLF4JLogger().info("Сохраняем записей: {}", rows.size());
+                    // close() ниже дождётся выполнения; здесь только фиксируем результат в логе.
+                    storage.saveAsync(rows).whenComplete((v, error) -> {
+                        if (error != null) {
+                            getSLF4JLogger().error("Финальное сохранение в SQLite не удалось, {} записей потеряно", rows.size(), error);
+                        }
+                    });
                 }
             }
             storage.close();
@@ -151,6 +158,7 @@ public final class KTopsPlugin extends JavaPlugin {
     public void reload() {
         reloadConfig();
         settings = Settings.load(getConfig());
+        logSettingsWarnings();
         messages = Messages.load(this);
         formatter.reload(settings);
         standPresets = StandPresets.load(this);
@@ -162,6 +170,12 @@ public final class KTopsPlugin extends JavaPlugin {
         displayUpdater.reset();
         stopTasks();
         startTasks();
+    }
+
+    private void logSettingsWarnings() {
+        for (String warning : settings.warnings) {
+            getSLF4JLogger().warn("config.yml: {}", warning);
+        }
     }
 
     private void startTasks() {
@@ -196,10 +210,13 @@ public final class KTopsPlugin extends JavaPlugin {
         storage.saveAsync(rows).whenComplete((v, error) -> {
             if (error != null) {
                 getSLF4JLogger().error("Ошибка сохранения в SQLite, записи будут повторены", error);
+                if (!isEnabled()) {
+                    return;
+                }
                 try {
                     getServer().getScheduler().runTask(this, () -> topManager.requeueDirty(rows));
-                } catch (IllegalStateException | IllegalArgumentException ignored) {
-                    // плагин выключается
+                } catch (IllegalPluginAccessException ignored) {
+                    // плагин выключился между проверкой и планированием
                 }
             }
         });

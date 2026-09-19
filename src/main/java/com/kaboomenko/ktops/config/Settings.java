@@ -38,8 +38,10 @@ public final class Settings {
     public final int onlineBatchPerTick;
     public final int offlineRescanMinutes;
     public final int offlineBatchPerTick;
+    public final double offlineMaxMillisPerTick;
     public final boolean essentialsEvents;
     public final boolean pollOnlineWhenEssentialsHooked;
+    public final boolean offlineRescanWhenEssentialsHooked;
     public final String balanceFormat;
     public final String balanceDecimalPattern;
     public final int compactDecimals;
@@ -68,11 +70,16 @@ public final class Settings {
 
     public final int saveIntervalSeconds;
     public final int importBatchPerTick;
+    public final double importMaxMillisPerTick;
+
+    /** Предупреждения, собранные при чтении конфига (выводятся плагином в лог). */
+    public final List<String> warnings;
 
     public final Set<String> excludedNames;
     public final Set<UUID> excludedUuids;
 
     private Settings(FileConfiguration c) {
+        List<String> warnings = new java.util.ArrayList<>();
         pageSize = clamp(c.getInt("top.page-size", 10), 1, 100);
         maxPages = clamp(c.getInt("top.max-pages", 10), 1, 100);
         showYourPlace = c.getBoolean("top.show-your-place", true);
@@ -82,8 +89,10 @@ public final class Settings {
         onlineBatchPerTick = clamp(c.getInt("balance.online-batch-per-tick", 15), 1, 1000);
         offlineRescanMinutes = Math.max(0, c.getInt("balance.offline-rescan-minutes", 15));
         offlineBatchPerTick = clamp(c.getInt("balance.offline-batch-per-tick", 2), 1, 100);
+        offlineMaxMillisPerTick = clampD(c.getDouble("balance.offline-max-millis-per-tick", 1.0D), 0.1D, 50.0D);
         essentialsEvents = c.getBoolean("balance.essentials-events", true);
         pollOnlineWhenEssentialsHooked = c.getBoolean("balance.poll-online-when-essentials-hooked", false);
+        offlineRescanWhenEssentialsHooked = c.getBoolean("balance.offline-rescan-when-essentials-hooked", false);
         balanceFormat = c.getString("balance.format", "vault").toLowerCase(Locale.ROOT);
         balanceDecimalPattern = c.getString("balance.decimal-pattern", "#,##0.##");
         compactDecimals = clamp(c.getInt("balance.compact-decimals", 1), 0, 6);
@@ -120,10 +129,15 @@ public final class Settings {
 
         ConfigurationSection standSec = c.getConfigurationSection("display.stand");
         ConfigurationSection labelSec = standSec == null ? null : standSec.getConfigurationSection("label");
-        Material emptyHead = Material.matchMaterial(c.getString("display.stand.empty-head", "SKELETON_SKULL"));
+        String emptyHeadName = c.getString("display.stand.empty-head", "SKELETON_SKULL");
+        Material emptyHead = Material.matchMaterial(emptyHeadName);
+        if (emptyHead == null || !emptyHead.isItem()) {
+            warnings.add("display.stand.empty-head: '" + emptyHeadName + "' не является предметом, используется SKELETON_SKULL");
+            emptyHead = Material.SKELETON_SKULL;
+        }
         stand = new StandStyle(
                 c.getBoolean("display.stand.protect", true),
-                emptyHead == null ? Material.SKELETON_SKULL : emptyHead,
+                emptyHead,
                 c.getBoolean("display.stand.label.enabled", true),
                 c.getDouble("display.stand.label.offset", 1.15D),
                 readStyle(labelSec, new TextStyle(0.6F, false, true, "none", 200, 0.9F, true, "CENTER")),
@@ -136,6 +150,7 @@ public final class Settings {
 
         saveIntervalSeconds = clamp(c.getInt("storage.save-interval-seconds", 60), 5, 3600);
         importBatchPerTick = clamp(c.getInt("import.batch-per-tick", 5), 1, 200);
+        importMaxMillisPerTick = clampD(c.getDouble("import.max-millis-per-tick", 2.0D), 0.1D, 50.0D);
 
         Set<String> names = new HashSet<>();
         for (String n : c.getStringList("excluded.names")) {
@@ -151,6 +166,7 @@ public final class Settings {
             }
         }
         excludedUuids = Set.copyOf(uuids);
+        this.warnings = List.copyOf(warnings);
     }
 
     public static Settings load(FileConfiguration config) {
@@ -200,6 +216,13 @@ public final class Settings {
     }
 
     private static int clamp(int v, int min, int max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
+    private static double clampD(double v, double min, double max) {
+        if (Double.isNaN(v)) {
+            return min;
+        }
         return Math.max(min, Math.min(max, v));
     }
 }

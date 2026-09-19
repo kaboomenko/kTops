@@ -47,8 +47,11 @@ public final class ImportTask {
         if (players == null) {
             return;
         }
+        // На игрока приходится несколько чтений с диска (playerdata, stats, экономика):
+        // ограничиваем и количество, и время на тик.
         int end = Math.min(players.length, index + plugin.settings().importBatchPerTick);
-        for (; index < end; index++) {
+        long deadline = System.nanoTime() + (long) (plugin.settings().importMaxMillisPerTick * 1_000_000.0D);
+        for (; index < end && System.nanoTime() < deadline; index++) {
             OfflinePlayer op = players[index];
             String name = op.getName();
             if (name == null) {

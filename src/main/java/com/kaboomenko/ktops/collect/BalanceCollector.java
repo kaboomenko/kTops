@@ -29,6 +29,7 @@ public final class BalanceCollector implements Listener {
 
     private final ArrayDeque<UUID> offlineQueue = new ArrayDeque<>();
     private long nextOfflineScan;
+    private boolean forceScan;
     private long lastErrorLog;
 
     public BalanceCollector(KTopsPlugin plugin) {
@@ -127,6 +128,11 @@ public final class BalanceCollector implements Listener {
                 return;
             }
             nextOfflineScan = now + minutes * 60_000L;
+            // С EssentialsX-хуком события приходят и для оффлайн-игроков (/eco give и т.п.) — плановый скан не нужен.
+            if (!forceScan && essentialsHooked && !plugin.settings().offlineRescanWhenEssentialsHooked) {
+                return;
+            }
+            forceScan = false;
             for (PlayerRecord r : plugin.topManager().records()) {
                 if (!r.isOnlineSession() && !r.hidden()) {
                     offlineQueue.add(r.uuid());
@@ -134,7 +140,9 @@ public final class BalanceCollector implements Listener {
             }
             return;
         }
+        // Экономика может читать оффлайн-пользователей с диска: ограничиваем и количество, и время на тик.
         int batch = plugin.settings().offlineBatchPerTick;
+        long deadline = System.nanoTime() + (long) (plugin.settings().offlineMaxMillisPerTick * 1_000_000.0D);
         for (int i = 0; i < batch && !offlineQueue.isEmpty(); i++) {
             UUID uuid = offlineQueue.poll();
             PlayerRecord record = plugin.topManager().get(uuid);
@@ -142,12 +150,16 @@ public final class BalanceCollector implements Listener {
                 continue;
             }
             pollOffline(Bukkit.getOfflinePlayer(uuid), record);
+            if (System.nanoTime() >= deadline) {
+                break;
+            }
         }
     }
 
-    /** Запустить пересканирование оффлайн-балансов немедленно. */
+    /** Запустить пересканирование оффлайн-балансов немедленно (даже при EssentialsX-хуке). */
     public void forceOfflineScan() {
         offlineQueue.clear();
+        forceScan = true;
         nextOfflineScan = 0L;
     }
 

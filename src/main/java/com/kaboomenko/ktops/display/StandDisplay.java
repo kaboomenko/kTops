@@ -42,6 +42,7 @@ public final class StandDisplay extends AbstractDisplay {
     private UUID headUuid;
     private boolean headSet;
     private boolean headTextured;
+    private long nextHeadRetry;
     private String labelSignature;
 
     public StandDisplay(KTopsPlugin plugin, String name, TopType type, String world, double x, double y, double z,
@@ -71,7 +72,11 @@ public final class StandDisplay extends AbstractDisplay {
 
     @Override
     public boolean isSpawned() {
-        return stand != null && stand.isValid();
+        if (stand == null || !stand.isValid()) {
+            return false;
+        }
+        // Подпись — отдельная сущность; если её убили (/kill), healAll пересоздаст стенд целиком.
+        return !plugin.settings().stand.labelEnabled() || (label != null && label.isValid());
     }
 
     @Override
@@ -155,7 +160,8 @@ public final class StandDisplay extends AbstractDisplay {
         UUID uuid = entry == null ? null : entry.uuid();
         boolean needHead = !headSet
                 || !Objects.equals(uuid, headUuid)
-                || (uuid != null && !headTextured && plugin.headCache().hasTextures(uuid));
+                || (uuid != null && !headTextured
+                        && (plugin.headCache().hasTextures(uuid) || System.currentTimeMillis() >= nextHeadRetry));
         if (needHead) {
             applyHead(entry);
         }
@@ -180,6 +186,10 @@ public final class StandDisplay extends AbstractDisplay {
             item = result.item();
             headTextured = result.textured();
             headUuid = entry.uuid();
+            if (!headTextured) {
+                // Повторить попытку получить скин после кулдауна неудачных запросов.
+                nextHeadRetry = System.currentTimeMillis() + plugin.settings().headRetryMinutes * 60_000L;
+            }
         }
         headSet = true;
         stand.setItem(EquipmentSlot.HEAD, item);

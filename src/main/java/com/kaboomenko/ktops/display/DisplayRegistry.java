@@ -22,8 +22,12 @@ import org.bukkit.event.world.EntitiesUnloadEvent;
 import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
 
+import org.bukkit.configuration.InvalidConfigurationException;
+
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -69,7 +73,21 @@ public final class DisplayRegistry implements Listener {
         if (!file.exists()) {
             return;
         }
-        YamlConfiguration config = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration config = new YamlConfiguration();
+        try {
+            config.load(file);
+        } catch (IOException | InvalidConfigurationException e) {
+            // Не затирать битый файл пустым реестром при следующем save(): сохраняем копию.
+            File backup = new File(file.getParentFile(), FILE + ".broken");
+            try {
+                Files.copy(file.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException copyError) {
+                plugin.getSLF4JLogger().error("Не удалось сохранить копию повреждённого displays.yml", copyError);
+            }
+            plugin.getSLF4JLogger().error("displays.yml повреждён и не загружен (копия: {}). Исправьте файл и выполните /ktops reload",
+                    backup.getName(), e);
+            return;
+        }
         loadSection(config.getConfigurationSection("holograms"), true);
         loadSection(config.getConfigurationSection("stands"), false);
         plugin.getSLF4JLogger().info("Загружено дисплеев: {}", displays.size());
@@ -282,12 +300,30 @@ public final class DisplayRegistry implements Listener {
         }
     }
 
-    /** Убрать помеченные сущности, оставшиеся от предыдущего запуска (страховка). */
+    /**
+     * Убрать помеченные сущности, оставшиеся от предыдущего запуска (страховка). Сущности non-persistent,
+     * поэтому достаточно проверить загруженные чанки, в которых есть наши дисплеи.
+     */
     private void cleanupLeftovers() {
         int removed = 0;
-        for (World w : Bukkit.getWorlds()) {
-            for (Entity e : w.getEntitiesByClasses(ArmorStand.class, TextDisplay.class)) {
-                if (isMarked(e) && !owned.contains(e.getUniqueId())) {
+        for (Map.Entry<ChunkKey, List<AbstractDisplay>> entry : byChunk.entrySet()) {
+            ChunkKey key = entry.getKey();
+            World w = Bukkit.getWorld(key.world());
+            if (w == null || entry.getValue().isEmpty()) {
+                continue;
+            }
+            AbstractDisplay any = entry.getValue().get(0);
+            int cx = ((int) Math.floor(any.x())) >> 4;
+            int cz = ((int) Math.floor(any.z())) >> 4;
+            if (!w.isChunkLoaded(cx, cz)) {
+                continue;
+            }
+            Chunk chunk = w.getChunkAt(cx, cz);
+            if (!chunk.isEntitiesLoaded()) {
+                continue;
+            }
+            for (Entity e : chunk.getEntities()) {
+                if ((e instanceof ArmorStand || e instanceof TextDisplay) && isMarked(e) && !owned.contains(e.getUniqueId())) {
                     e.remove();
                     removed++;
                 }
@@ -344,7 +380,7 @@ public final class DisplayRegistry implements Listener {
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onWorldUnload(WorldUnloadEvent event) {
         String worldName = event.getWorld().getName();
         for (AbstractDisplay d : displays.values()) {

@@ -9,6 +9,7 @@ import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.SkullMeta;
+import org.bukkit.plugin.IllegalPluginAccessException;
 
 import java.util.ArrayDeque;
 import java.util.HashMap;
@@ -60,7 +61,7 @@ public final class HeadCache {
                 }
             }
         }
-        PlayerProfile profile = Bukkit.createProfile(uuid, safeName(name));
+        PlayerProfile profile = createProfile(uuid, name);
         if (value != null) {
             profile.setProperty(new ProfileProperty("textures", value, signature));
             ItemStack item = skull(profile);
@@ -117,17 +118,17 @@ public final class HeadCache {
         if (record == null || record.skinValue() != null) {
             return;
         }
-        String name = safeName(record.name());
+        // Профиль создаём здесь, в главном потоке; в async остаётся только сетевой complete().
+        PlayerProfile profile = createProfile(uuid, record.name());
         inFlight = true;
         nextLookupAt = now + plugin.settings().headLookupIntervalTicks * 50L;
-        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> lookup(uuid, name));
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> lookup(uuid, profile));
     }
 
-    private void lookup(UUID uuid, String name) {
+    private void lookup(UUID uuid, PlayerProfile profile) {
         String value = null;
         String signature = null;
         try {
-            PlayerProfile profile = Bukkit.createProfile(uuid, name);
             if (profile.complete(true)) {
                 for (ProfileProperty property : profile.getProperties()) {
                     if ("textures".equals(property.getName())) {
@@ -142,10 +143,13 @@ public final class HeadCache {
         }
         String v = value;
         String s = signature;
+        if (!plugin.isEnabled()) {
+            return; // плагин выключен — результат больше не нужен
+        }
         try {
             Bukkit.getScheduler().runTask(plugin, () -> complete(uuid, v, s));
-        } catch (IllegalStateException | IllegalArgumentException ignored) {
-            // плагин выключен — результат больше не нужен
+        } catch (IllegalPluginAccessException ignored) {
+            // плагин выключился между проверкой и планированием
         }
     }
 
@@ -162,11 +166,34 @@ public final class HeadCache {
         onSkinUpdated(uuid);
     }
 
-    private static String safeName(String name) {
-        if (name == null || name.isEmpty()) {
+    /** Профиль для черепа/запроса. Имя необязательно: при недопустимом имени профиль создаётся без него. */
+    private static PlayerProfile createProfile(UUID uuid, String name) {
+        String safe = safeName(name);
+        if (safe != null) {
+            try {
+                return Bukkit.createProfile(uuid, safe);
+            } catch (IllegalArgumentException ignored) {
+                // имя не прошло проверку сервера — обходимся без него
+            }
+        }
+        return Bukkit.createProfile(uuid, null);
+    }
+
+    /**
+     * Имя, допустимое для {@code Bukkit.createProfile}: не длиннее 16 символов и только печатные ASCII
+     * (пробелы у Bedrock-игроков, кириллица и т.п. отвергаются сервером с IllegalArgumentException).
+     */
+    static String safeName(String name) {
+        if (name == null || name.isEmpty() || name.length() > 16) {
             return null;
         }
-        return name.length() > 16 ? name.substring(0, 16) : name;
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c <= ' ' || c >= 127) {
+                return null;
+            }
+        }
+        return name;
     }
 
     private static ItemStack skull(PlayerProfile profile) {
