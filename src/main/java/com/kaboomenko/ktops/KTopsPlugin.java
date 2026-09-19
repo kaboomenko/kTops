@@ -165,8 +165,11 @@ public final class KTopsPlugin extends JavaPlugin {
         topManager.applySettings(settings.hideZeroValues, settings.excludedNames, settings.excludedUuids);
         headCache.clear();
         balanceCollector.hookEconomy();
+        // Перечитать displays.yml: сначала убрать сущности, иначе load() очистит реестр и они осиротеют.
+        displayRegistry.despawnAll();
+        displayRegistry.load();
         displayRegistry.updateDepth();
-        displayRegistry.respawnAll();
+        displayRegistry.spawnAll();
         displayUpdater.reset();
         stopTasks();
         startTasks();
@@ -209,10 +212,11 @@ public final class KTopsPlugin extends JavaPlugin {
         }
         storage.saveAsync(rows).whenComplete((v, error) -> {
             if (error != null) {
-                getSLF4JLogger().error("Ошибка сохранения в SQLite, записи будут повторены", error);
                 if (!isEnabled()) {
+                    getSLF4JLogger().error("Ошибка сохранения в SQLite при выключении, {} записей потеряно", rows.size(), error);
                     return;
                 }
+                getSLF4JLogger().error("Ошибка сохранения в SQLite, записи будут повторены", error);
                 try {
                     getServer().getScheduler().runTask(this, () -> topManager.requeueDirty(rows));
                 } catch (IllegalPluginAccessException ignored) {

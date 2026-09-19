@@ -33,10 +33,17 @@ public final class DisplayUpdater {
             healCounter = 0;
             registry.healAll();
         }
+        long now = System.currentTimeMillis();
         for (TopType type : TopType.all()) {
             List<AbstractDisplay> list = registry.byType(type);
             if (list.isEmpty()) {
                 continue;
+            }
+            // Повтор запроса скина не зависит от изменений топа.
+            for (AbstractDisplay d : list) {
+                if (d instanceof StandDisplay stand) {
+                    stand.retryHeadIfDue(now);
+                }
             }
             Snapshot snapshot = plugin.topManager().snapshot(type);
             if (snapshot.version() == lastVersion[type.ordinal()]) {

@@ -7,6 +7,7 @@ import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
@@ -21,8 +22,6 @@ import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.event.world.EntitiesUnloadEvent;
 import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
-
-import org.bukkit.configuration.InvalidConfigurationException;
 
 import java.io.File;
 import java.io.IOException;
@@ -275,12 +274,6 @@ public final class DisplayRegistry implements Listener {
         for (AbstractDisplay d : displays.values()) {
             d.despawn();
         }
-    }
-
-    /** Пересоздать все сущности (после reload — новые стили/пресеты). */
-    public void respawnAll() {
-        despawnAll();
-        spawnAll();
     }
 
     /** Проверка «живости» сущностей: если что-то удалили (/kill и т.п.) — пересоздать. */

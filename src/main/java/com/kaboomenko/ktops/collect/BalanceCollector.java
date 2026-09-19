@@ -124,10 +124,12 @@ public final class BalanceCollector implements Listener {
         }
         int minutes = plugin.settings().offlineRescanMinutes;
         if (offlineQueue.isEmpty()) {
-            if (minutes <= 0 || now < nextOfflineScan) {
+            if (!forceScan && (minutes <= 0 || now < nextOfflineScan)) {
                 return;
             }
-            nextOfflineScan = now + minutes * 60_000L;
+            if (minutes > 0) {
+                nextOfflineScan = now + minutes * 60_000L;
+            }
             // С EssentialsX-хуком события приходят и для оффлайн-игроков (/eco give и т.п.) — плановый скан не нужен.
             if (!forceScan && essentialsHooked && !plugin.settings().offlineRescanWhenEssentialsHooked) {
                 return;

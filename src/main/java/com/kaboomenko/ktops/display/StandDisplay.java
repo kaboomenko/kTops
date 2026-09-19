@@ -160,8 +160,7 @@ public final class StandDisplay extends AbstractDisplay {
         UUID uuid = entry == null ? null : entry.uuid();
         boolean needHead = !headSet
                 || !Objects.equals(uuid, headUuid)
-                || (uuid != null && !headTextured
-                        && (plugin.headCache().hasTextures(uuid) || System.currentTimeMillis() >= nextHeadRetry));
+                || (uuid != null && !headTextured && headRetryDue(uuid, System.currentTimeMillis()));
         if (needHead) {
             applyHead(entry);
         }
@@ -193,6 +192,19 @@ public final class StandDisplay extends AbstractDisplay {
         }
         headSet = true;
         stand.setItem(EquipmentSlot.HEAD, item);
+    }
+
+    private boolean headRetryDue(UUID uuid, long now) {
+        HeadCache cache = plugin.headCache();
+        return cache.hasTextures(uuid) || (now >= nextHeadRetry && cache.canRetry(uuid, now));
+    }
+
+    /** Вызывается периодически независимо от изменений топа: повторить запрос скина после кулдауна. */
+    void retryHeadIfDue(long now) {
+        if (headSet && headUuid != null && !headTextured && isSpawned() && headRetryDue(headUuid, now)) {
+            headSet = false;
+            render(currentSnapshot());
+        }
     }
 
     /** Скин игрока на этом месте подгрузился — переставить голову. */

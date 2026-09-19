@@ -82,6 +82,12 @@ public final class HeadCache {
         return record != null && record.skinValue() != null;
     }
 
+    /** Можно ли повторить запрос скина (кулдаун после неудачи истёк). */
+    public boolean canRetry(UUID uuid, long now) {
+        Long until = failedUntil.get(uuid);
+        return until == null || until <= now;
+    }
+
     /** Текстуры изменились/появились — сбросить кэш и обновить стенды с этой головой. */
     public void onSkinUpdated(UUID uuid) {
         textured.remove(uuid);
