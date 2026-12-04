@@ -1,0 +1,46 @@
+name: Build
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Сборка и тесты
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: mvn package
+        run: mvn -B package
+
+      - name: Артефакт сборки
+        uses: actions/upload-artifact@v4
+        with:
+          name: kTops
+          path: target/kTops-*.jar
+          if-no-files-found: error
+
+      # Тег вида v1.0.0 → GitHub Release с прикреплённым jar
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" target/kTops-*.jar \
+            --title "kTops $GITHUB_REF_NAME" \
+            --generate-notes

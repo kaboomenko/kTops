@@ -1,5 +1,8 @@
 # kTops
 
+[![Build](https://github.com/kaboomenko/kTops/actions/workflows/build.yml/badge.svg)](https://github.com/kaboomenko/kTops/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/kaboomenko/kTops)](https://github.com/kaboomenko/kTops/releases/latest)
+
 Paper-плагин с тремя топами — **по балансу** (Vault), **по киллам** и **по наигранному времени** —
 и тремя способами их показать:
 
@@ -59,6 +62,12 @@ EssentialsX не обязателен, но с ним баланс в топе �
 
 Сущности дисплеев **не сохраняются в чанки**: они создаются при загрузке чанка и удаляются
 при выключении плагина, поэтому «мусорных» стендов после крашей или удаления конфига не остаётся.
+
+## Скачать
+
+Готовый jar: [Releases](https://github.com/kaboomenko/kTops/releases/latest) → `kTops-<версия>.jar` → в папку `plugins/`.
+Каждый пуш собирается в [GitHub Actions](https://github.com/kaboomenko/kTops/actions) (артефакт `kTops`),
+а тег вида `v1.0.0` автоматически создаёт Release с прикреплённым jar.
 
 ## Сборка
 
