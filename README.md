@@ -67,7 +67,8 @@ EssentialsX не обязателен, но с ним баланс в топе �
 
 Готовый jar: [Releases](https://github.com/kaboomenko/kTops/releases/latest) → `kTops-<версия>.jar` → в папку `plugins/`.
 Каждый пуш собирается в [GitHub Actions](https://github.com/kaboomenko/kTops/actions) (артефакт `kTops`),
-а тег вида `v1.0.0` автоматически создаёт Release с прикреплённым jar.
+а при пуше в основную ветку с новой версией в `pom.xml` (или при теге `v1.0.0`) автоматически
+создаётся Release с прикреплённым jar.
 
 ## Сборка
 
