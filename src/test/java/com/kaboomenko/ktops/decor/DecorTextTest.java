@@ -38,18 +38,65 @@ class DecorTextTest {
         }
     }
 
+    /** Цвет и жирность каждого видимого символа. */
+    private static String styled(Component c) {
+        StringBuilder sb = new StringBuilder();
+        for (TextComponent t : leaves(c)) {
+            String color = t.color() == null ? "-" : t.color().asHexString();
+            boolean bold = t.decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE;
+            sb.append('[').append(t.content()).append('|').append(color).append(bold ? "|b" : "").append(']');
+        }
+        return sb.toString();
+    }
+
     @Test
-    void legacyCodesBecomeMiniMessage() {
-        assertEquals("<reset><red>[Admin] ", DecorText.legacyToMini("&c[Admin] "));
-        assertEquals("<reset><#FF0000>phoenix", DecorText.legacyToMini("&#FF0000phoenix"));
-        assertEquals("<reset><#aabbcc>X", DecorText.legacyToMini("§x§a§a§b§b§c§cX"));
-        assertEquals("<bold><reset><gold>A", DecorText.legacyToMini("&l&6A"));
-        assertEquals("R<reset><light_purple>", DecorText.legacyToMini("R&d"));
-        // строки kDesign (MiniMessage) не трогаются
-        assertEquals("<gradient:#FF0000:#FF7070>Титул</gradient>",
-                DecorText.legacyToMini("<gradient:#FF0000:#FF7070>Титул</gradient>"));
+    void legacyCodesAreApplied() {
+        assertEquals("[[Admin] |#ff5555]", styled(DecorText.parse("&c[Admin] ")));
+        assertEquals("[phoenix|#ff0000]", styled(DecorText.parse("&#FF0000phoenix")));
+        assertEquals("[X|#aabbcc]", styled(DecorText.parse("§x§a§a§b§b§c§cX")));
+        // '§' MiniMessage сам не разбирает (исключение) — проверяем, что строка с ним не падает
+        assertEquals("[Admin|#ff5555]", styled(DecorText.parse("§cAdmin")));
+        assertEquals("[Mod|#55ff55|b]", styled(DecorText.parse("<bold>§aMod</bold>")));
+        assertEquals("a§zb", plain(DecorText.parse("a§zb")));
+        // цвет после &l сбрасывает жирность, как в legacy
+        assertEquals("[A|#ffaa00|b][B|#ff5555]", styled(DecorText.parse("&6&lA&cB")));
+        assertEquals("[R|-][D|#ff55ff]", styled(DecorText.parse("R&dD")));
         // не код — остаётся как есть
-        assertEquals("A&zB & C", DecorText.legacyToMini("A&zB & C"));
+        assertEquals("A&zB & C", plain(DecorText.parse("A&zB & C")));
+        // код в конце строки и неполный hex — текст
+        assertEquals("A&", plain(DecorText.parse("A&")));
+        assertEquals("&#12G456X", plain(DecorText.parse("&#12G456X")));
+        // строки kDesign (MiniMessage) не трогаются
+        assertEquals("Титул", plain(DecorText.parse("<gradient:#FF0000:#FF7070>Титул</gradient>")));
+    }
+
+    @Test
+    void mixedStringsNeverLeakClosingTags() {
+        // строки из повторного ревью: legacy-декорация внутри тега MiniMessage + цвет/&r после
+        String[] inputs = {
+                "<red>&lADMIN</red>&r ",
+                "<gradient:#ff0000:#0000ff>&lHero</gradient>&cTail",
+                "&l<italic>A&cB</italic>",
+                "&l<gradient:#f00:#00f>Hero&7!</gradient>",
+                "<red>&l<italic>X</red>&cY",
+                "&6<VIP>&l X&r Y",
+                "<red>&lA</red>&lB&cC",
+                "&lA&lB&cC <3",
+                "&8<&cAdmin&8>&r Pro",
+        };
+        for (String in : inputs) {
+            Decor d = Decor.of(in, "", 1L);
+            assertFalse(plain(d.rank()).contains("</"), in + " -> " + plain(d.rank()));
+            assertFalse(d.rankLegacy().contains("</"), in + " -> " + d.rankLegacy());
+        }
+        assertEquals("[ADMIN|#ff5555|b]", styled(DecorText.parse("<red>&lADMIN</red>&r ")).replace("[ |-]", ""));
+        // C жирный не «протекает»: &c снимает обе &l
+        assertEquals("[AB|-|b][C <3|#ff5555]", styled(DecorText.parse("&lA&lB&cC <3")));
+        // &r в чистом legacy с '<' в тексте сбрасывает цвет
+        String pro = styled(DecorText.parse("&8<&cAdmin&8>&r Pro"));
+        assertTrue(pro.endsWith("[ Pro|-]"), pro);
+        // B после </red> — снова жирный (вторая &l), C — красный без жирности
+        assertEquals("[A|#ff5555|b][B|-|b][C|#ff5555]", styled(DecorText.parse("<red>&lA</red>&lB&cC")));
     }
 
     @Test
@@ -136,11 +183,9 @@ class DecorTextTest {
                 + "&c<obfuscated>!</obfuscated></bold></italic>", 2L);
         assertEquals("!{kdesign_title_hero_red}!", plain(magic.title()));
         assertFalse(magic.titleLegacy().contains("</"), magic.titleLegacy());
-        // в смешанной строке следующий цвет закрывает только legacy-декорации, обёртка остаётся
-        assertEquals("<bold><gold>A<italic>B</italic><red>C</bold>",
-                DecorText.legacyToMini("<bold>&6A&oB&cC</bold>"));
-        assertEquals("<i>X<bold><underlined>Y</underlined></bold><red>Z</i>",
-                DecorText.legacyToMini("<i>X&l&nY&cZ</i>"));
+        // в смешанной строке цвет снимает только legacy-декорации, обёртка kDesign остаётся
+        assertEquals("[A|#ffaa00|b][B|#ffaa00|b][C|#ff5555|b]",
+                styled(DecorText.parse("<bold>&6A&oB&cC</bold>")));
         Decor dec = Decor.of("<underlined>&lX&cY</underlined>", "", 3L);
         List<TextComponent> parts = leaves(dec.rank());
         assertEquals(TextDecoration.State.TRUE, parts.get(0).decoration(TextDecoration.BOLD));

@@ -2,7 +2,10 @@ package com.kaboomenko.ktops.decor;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.Style;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.Tag;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
@@ -10,23 +13,19 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 
 /**
  * Текст ранга/титула: разбор префиксов LuckPerms в любом формате (MiniMessage от kDesign,
- * {@code &}/{@code §}-коды, {@code &#RRGGBB}, {@code &x&R&R&G&G&B&B}) и сборка строки
+ * {@code &}/{@code §}-коды, {@code &#RRGGBB}, {@code &x&R&R&G&G&B&B} и их смесь) и сборка строки
  * «ранг ник титул». Все методы чистые и потокобезопасные.
  */
 public final class DecorText {
 
     /** Теги шаблонов, которым нужны данные LuckPerms. */
     private static final String[] DECOR_TAGS = {"<rank", "<title", "<display"};
-    private static final String[] COLOR_NAMES = {
-            "black", "dark_blue", "dark_green", "dark_aqua", "dark_red", "dark_purple", "gold", "gray",
-            "dark_gray", "blue", "green", "aqua", "red", "light_purple", "yellow", "white"
-    };
-
     private static final MiniMessage MINI = MiniMessage.miniMessage();
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacySection();
 
@@ -56,119 +55,173 @@ public final class DecorText {
         return false;
     }
 
-    /** Префикс/суффикс LuckPerms → компонент. Legacy-коды переводятся в MiniMessage. */
+    /**
+     * Префикс/суффикс LuckPerms → компонент. Сначала строку разбирает MiniMessage (теги kDesign,
+     * {@code <gradient>}, {@code <bold>}…), legacy-коды для него — обычный текст. Затем коды
+     * {@code &}/{@code §} применяются к готовому тексту как в legacy: сквозное состояние
+     * (цвет + декорации) по порядку символов поверх стилей MiniMessage. Цветовой код снимает
+     * только декорации, поставленные legacy-кодами, {@code &r} — всё legacy-состояние; стили из
+     * тегов MiniMessage (обёртки kDesign) не трогаются. Структуру тегов строкой не переписываем,
+     * поэтому «висящих» {@code </bold>} в тексте быть не может.
+     */
     public static Component parse(String raw) {
         if (raw == null || raw.isEmpty()) {
             return Component.empty();
         }
-        return MINI.deserialize(legacyToMini(raw));
+        boolean section = raw.indexOf('§') >= 0;
+        if (!section && raw.indexOf('&') < 0) {
+            return MINI.deserialize(raw);
+        }
+        // MiniMessage отказывается разбирать строки с '§' (ParsingException) — на время разбора
+        // подменяем его служебным символом, коды разберёт applyLegacy
+        Component parsed = MINI.deserialize(section ? raw.replace('§', SECTION) : raw);
+        return applyLegacy(parsed);
     }
+
+    /** Заменитель '§' на время разбора MiniMessage (символ из области частного использования). */
+    static final char SECTION = '\uE7A7';
 
     /** Компонент → строка с §-кодами (на сервере Paper — с hex-цветами). */
     public static String legacy(Component component) {
         return LEGACY.serialize(component);
     }
 
-    /**
-     * Перевод legacy-кодов в теги MiniMessage.
-     * <ul>
-     *   <li>Чистый legacy (нет {@code <}): цветовой код, как в legacy, сбрасывает форматирование
-     *       через {@code <reset>}.</li>
-     *   <li>Смешанная строка (MiniMessage-обёртки kDesign вокруг {@code &c}): {@code <reset>} закрыл бы
-     *       чужие теги, и в тексте остались бы «{@code </bold>}». Поэтому цвет ставится без сброса,
-     *       а закрываются только декорации, открытые legacy-кодами этой же строки.</li>
-     * </ul>
-     * Строки без кодов (MiniMessage от kDesign) не меняются.
-     */
-    static String legacyToMini(String raw) {
-        if (raw.indexOf('&') < 0 && raw.indexOf('§') < 0) {
-            return raw;
+    private static final TextDecoration[] LEGACY_DECORATIONS = new TextDecoration[128];
+
+    static {
+        LEGACY_DECORATIONS['k'] = TextDecoration.OBFUSCATED;
+        LEGACY_DECORATIONS['l'] = TextDecoration.BOLD;
+        LEGACY_DECORATIONS['m'] = TextDecoration.STRIKETHROUGH;
+        LEGACY_DECORATIONS['n'] = TextDecoration.UNDERLINED;
+        LEGACY_DECORATIONS['o'] = TextDecoration.ITALIC;
+    }
+
+    /** Применить legacy-коды из текста компонента (коды могут быть разбиты по разным кускам, например градиентом). */
+    static Component applyLegacy(Component input) {
+        List<Run> runs = new ArrayList<>();
+        flatten(input, Style.empty(), runs);
+        // Посимвольная раскладка: символ + индекс куска (у непрозрачного — один символ-заполнитель)
+        StringBuilder all = new StringBuilder();
+        List<Integer> owner = new ArrayList<>();
+        for (int r = 0; r < runs.size(); r++) {
+            Run run = runs.get(r);
+            if (run.opaque() != null) {
+                all.append(OPAQUE);
+                owner.add(r);
+            } else {
+                for (int k = 0; k < run.text().length(); k++) {
+                    all.append(run.text().charAt(k));
+                    owner.add(r);
+                }
+            }
         }
-        boolean mixed = raw.indexOf('<') >= 0;
-        StringBuilder out = new StringBuilder(raw.length() + 16);
-        StringBuilder opened = new StringBuilder(); // декорации, открытые legacy-кодами (k l m n o)
-        int n = raw.length();
+        int n = all.length();
+        TextColor color = null;                                     // legacy-цвет или null
+        EnumSet<TextDecoration> decorations = EnumSet.noneOf(TextDecoration.class);
+        List<Component> parts = new ArrayList<>();
+        StringBuilder segment = new StringBuilder();
+        Style segmentStyle = null;
         int i = 0;
         while (i < n) {
-            char c = raw.charAt(i);
-            if ((c == '&' || c == '§') && i + 1 < n) {
-                char code = Character.toLowerCase(raw.charAt(i + 1));
-                String color = null;
+            int r = owner.get(i);
+            Run run = runs.get(r);
+            if (run.opaque() != null) {
+                flushStyled(parts, segment, segmentStyle);
+                segmentStyle = null;
+                parts.add(run.opaque().style(overlay(run.opaque().style(), color, decorations)));
+                i++;
+                continue;
+            }
+            char c = all.charAt(i);
+            if ((c == '&' || c == SECTION) && i + 1 < n && !isOpaque(runs, owner, i + 1)) {
+                char code = Character.toLowerCase(all.charAt(i + 1));
+                TextColor newColor = null;
                 int skip = 0;
-                if (code == '#' && i + 8 <= n && isHex(raw, i + 2, 6)) {
-                    color = "#" + raw.substring(i + 2, i + 8);         // &#RRGGBB
+                if (code == '#' && i + 8 <= n && hexAt(all, runs, owner, i + 2, 6, 1)) {
+                    newColor = TextColor.fromHexString("#" + all.substring(i + 2, i + 8));
                     skip = 8;
-                } else if (code == 'x' && i + 14 <= n && isRepeatedHex(raw, i + 2)) {
-                    StringBuilder hex = new StringBuilder("#");        // &x&R&R&G&G&B&B
+                } else if (code == 'x' && i + 14 <= n && repeatedHexAt(all, runs, owner, i + 2)) {
+                    StringBuilder hex = new StringBuilder("#");
                     for (int k = 0; k < 6; k++) {
-                        hex.append(raw.charAt(i + 3 + k * 2));
+                        hex.append(all.charAt(i + 3 + k * 2));
                     }
-                    color = hex.toString();
+                    newColor = TextColor.fromHexString(hex.toString());
                     skip = 14;
                 } else if ((code >= '0' && code <= '9') || (code >= 'a' && code <= 'f')) {
-                    color = COLOR_NAMES[Character.digit(code, 16)];
+                    newColor = NAMED[Character.digit(code, 16)];
                     skip = 2;
                 }
-                if (color != null) {
-                    if (mixed) {
-                        closeOpened(out, opened);
-                    } else {
-                        out.append("<reset>");
-                    }
-                    out.append('<').append(color).append('>');
+                if (newColor != null) {
+                    color = newColor;
+                    decorations.clear();                            // как в legacy: цвет сбрасывает формат
                     i += skip;
                     continue;
                 }
-                String decoration = decoration(code);
-                if (decoration != null) {
-                    out.append('<').append(decoration).append('>');
-                    if (opened.indexOf(String.valueOf(code)) < 0) {
-                        opened.append(code);
-                    }
+                if (code < 128 && LEGACY_DECORATIONS[code] != null) {
+                    decorations.add(LEGACY_DECORATIONS[code]);
                     i += 2;
                     continue;
                 }
                 if (code == 'r') {
-                    if (mixed) {
-                        closeOpened(out, opened);
-                    } else {
-                        out.append("<reset>");
-                    }
+                    color = null;
+                    decorations.clear();
                     i += 2;
                     continue;
                 }
             }
-            out.append(c);
+            Style style = overlay(run.style(), color, decorations);
+            if (!style.equals(segmentStyle)) {
+                flushStyled(parts, segment, segmentStyle);
+                segmentStyle = style;
+            }
+            segment.append(c == SECTION ? '§' : c);
             i++;
         }
-        return out.toString();
-    }
-
-    /**
-     * Закрыть декорации, открытые legacy-кодами, в обратном порядке. Закрывается ровно свой тег,
-     * поэтому обёртки kDesign ({@code <bold>…</bold>} вокруг всего титула) продолжают действовать.
-     */
-    private static void closeOpened(StringBuilder out, StringBuilder opened) {
-        for (int k = opened.length() - 1; k >= 0; k--) {
-            out.append("</").append(decoration(opened.charAt(k))).append('>');
+        flushStyled(parts, segment, segmentStyle);
+        if (parts.isEmpty()) {
+            return Component.empty();
         }
-        opened.setLength(0);
+        return parts.size() == 1 ? parts.get(0) : Component.text().append(parts).build();
     }
 
-    private static String decoration(char code) {
-        return switch (code) {
-            case 'k' -> "obfuscated";
-            case 'l' -> "bold";
-            case 'm' -> "strikethrough";
-            case 'n' -> "underlined";
-            case 'o' -> "italic";
-            default -> null;
-        };
+    private static final TextColor[] NAMED = {
+            NamedTextColor.BLACK, NamedTextColor.DARK_BLUE, NamedTextColor.DARK_GREEN, NamedTextColor.DARK_AQUA,
+            NamedTextColor.DARK_RED, NamedTextColor.DARK_PURPLE, NamedTextColor.GOLD, NamedTextColor.GRAY,
+            NamedTextColor.DARK_GRAY, NamedTextColor.BLUE, NamedTextColor.GREEN, NamedTextColor.AQUA,
+            NamedTextColor.RED, NamedTextColor.LIGHT_PURPLE, NamedTextColor.YELLOW, NamedTextColor.WHITE
+    };
+
+    /** Legacy-состояние поверх стиля куска: legacy-цвет главнее, legacy-декорации добавляются. */
+    private static Style overlay(Style base, TextColor color, EnumSet<TextDecoration> decorations) {
+        if (color == null && decorations.isEmpty()) {
+            return base;
+        }
+        Style.Builder b = base.toBuilder();
+        if (color != null) {
+            b.color(color);
+        }
+        for (TextDecoration d : decorations) {
+            b.decoration(d, TextDecoration.State.TRUE);
+        }
+        return b.build();
     }
 
-    private static boolean isHex(String s, int from, int count) {
-        for (int k = from; k < from + count; k++) {
-            if (Character.digit(s.charAt(k), 16) < 0) {
+    private static void flushStyled(List<Component> parts, StringBuilder segment, Style style) {
+        if (segment.length() > 0) {
+            parts.add(Component.text(segment.toString(), style == null ? Style.empty() : style));
+            segment.setLength(0);
+        }
+    }
+
+    private static boolean isOpaque(List<Run> runs, List<Integer> owner, int pos) {
+        return runs.get(owner.get(pos)).opaque() != null;
+    }
+
+    /** count hex-цифр начиная с from, шаг step; ни одна позиция не может быть непрозрачной. */
+    private static boolean hexAt(CharSequence s, List<Run> runs, List<Integer> owner, int from, int count, int step) {
+        for (int k = 0; k < count; k++) {
+            int pos = from + k * step;
+            if (isOpaque(runs, owner, pos) || Character.digit(s.charAt(pos), 16) < 0) {
                 return false;
             }
         }
@@ -176,15 +229,15 @@ public final class DecorText {
     }
 
     /** {@code &R&R&G&G&B&B} после {@code &x}: шесть пар «символ кода + hex-цифра». */
-    private static boolean isRepeatedHex(String s, int from) {
+    private static boolean repeatedHexAt(CharSequence s, List<Run> runs, List<Integer> owner, int from) {
         for (int k = 0; k < 6; k++) {
             int pos = from + k * 2;
             char m = s.charAt(pos);
-            if ((m != '&' && m != '§') || Character.digit(s.charAt(pos + 1), 16) < 0) {
+            if ((m != '&' && m != SECTION) || isOpaque(runs, owner, pos)) {
                 return false;
             }
         }
-        return true;
+        return hexAt(s, runs, owner, from + 1, 6, 2);
     }
 
     // ---------- схлопывание пробелов ----------

@@ -313,14 +313,26 @@ public final class DecorCache {
     /** Только главный поток. */
     private void apply(Entry entry, Meta meta, long now) {
         if (!meta.equals(entry.meta)) {
-            entry.decor = Decor.of(meta.prefix(), meta.suffix(), stamps.incrementAndGet());
+            long stamp = stamps.incrementAndGet();
+            Decor decor;
+            try {
+                decor = Decor.of(meta.prefix(), meta.suffix(), stamp);
+            } catch (RuntimeException e) {
+                // чужой префикс, который не разобрался, — показываем текстом, а не роняем тик
+                decor = Decor.plain(meta.prefix(), meta.suffix(), stamp);
+                warn.accept("Не удалось разобрать префикс/суффикс «" + meta.prefix() + "» / «"
+                        + meta.suffix() + "»: " + e.getMessage());
+            }
+            entry.decor = decor;
             entry.meta = meta;
             version.incrementAndGet(); // после публикации: читатель новой версии видит новый Decor
         }
-        // Небольшой разброс, чтобы перечитывания не шли одной пачкой каждые refresh-minutes
+        // Небольшой разброс, чтобы перечитывания не шли одной пачкой каждые refresh-minutes.
+        // Только вперёд: иначе разово запрошенный игрок устаревал бы раньше, чем закроется окно
+        // «недавно запрошен», и грузился бы из базы ещё раз впустую.
         long refresh = options.refreshMillis();
         long jitter = refresh >= 20 ? ThreadLocalRandom.current().nextLong(refresh / 10 + 1) : 0L;
-        entry.loadedAt = Math.max(1L, now - jitter);
+        entry.loadedAt = Math.max(1L, now + jitter);
     }
 
     /** Загрузка не удалась: старые данные остаются, повтор — через {@link #RETRY_MILLIS}. */

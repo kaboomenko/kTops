@@ -27,6 +27,15 @@ public record Decor(String prefix, String suffix, Component rank, Component titl
         return new Decor(p, s, rank, title, DecorText.legacy(rank), DecorText.legacy(title), stamp);
     }
 
+    /** Запасной вариант, если строку не удалось разобрать: как есть, без форматирования. */
+    public static Decor plain(String prefix, String suffix, long stamp) {
+        String p = prefix == null ? "" : prefix.strip();
+        String s = suffix == null ? "" : suffix.strip();
+        Component rank = Component.text(p);
+        Component title = Component.text(s);
+        return new Decor(prefix == null ? "" : prefix, suffix == null ? "" : suffix, rank, title, p, s, stamp);
+    }
+
     public boolean loaded() {
         return stamp != 0L;
     }

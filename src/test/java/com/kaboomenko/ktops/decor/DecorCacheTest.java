@@ -282,4 +282,23 @@ class DecorCacheTest {
         tick();
         assertEquals("a", cache.get(a).prefix());
     }
+
+    @Test
+    void playerRequestedOnceIsNotReloadedLater() {
+        for (int run = 0; run < 20; run++) { // разброс случайный — несколько прогонов
+            setUp();
+            UUID a = UUID.randomUUID();
+            source.storage.put(a, new DecorCache.Meta("a", ""));
+            inTop.clear();
+            inTop.add(a); // в топе (не вытесняется), но не на голограмме
+            cache.get(a);
+            tick();
+            source.complete(a);
+            for (int s = 0; s < 20 * 60; s++) { // 20 минут без запросов
+                now += 1_000L;
+                tick();
+            }
+            assertEquals(1, source.loads.size(), "лишняя загрузка из базы");
+        }
+    }
 }
