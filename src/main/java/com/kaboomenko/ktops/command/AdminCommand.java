@@ -80,8 +80,9 @@ public final class AdminCommand implements TabExecutor {
                 Placeholder.unparsed("economy", economy),
                 Placeholder.unparsed("holograms", Integer.toString(plugin.displayRegistry().count(HologramDisplay.KIND))),
                 Placeholder.unparsed("stands", Integer.toString(plugin.displayRegistry().count(StandDisplay.KIND))),
-                Placeholder.unparsed("dirty", Integer.toString(plugin.topManager().dirtyCount())),
-                Placeholder.unparsed("decor", decorStatus()));
+                Placeholder.unparsed("dirty", Integer.toString(plugin.topManager().dirtyCount())));
+        // Отдельным ключом: у обновившихся с 1.1.0 messages.yml без этой строки — её дефолт возьмётся из jar
+        plugin.messages().sendList(sender, "admin.info-decor", Placeholder.unparsed("decor", decorStatus()));
     }
 
     private String decorStatus() {

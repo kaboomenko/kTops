@@ -212,6 +212,7 @@ public final class KTopsPlugin extends JavaPlugin {
             decor.options(settings.decorOptions());
             return;
         }
+        decor.warnings(msg -> getSLF4JLogger().warn(msg));
         DecorCache.Source source = LuckPermsHook.create(this, decor);
         decor.configure(source, settings.decorOptions());
         if (source == null) {
@@ -222,16 +223,33 @@ public final class KTopsPlugin extends JavaPlugin {
         }
     }
 
-    /** Игроки, стоящие сейчас в топах: их ранги/титулы не вытесняются из кэша. */
-    private Set<UUID> pinnedUuids() {
-        Set<UUID> out = new HashSet<>();
+    /**
+     * Кого держать в кэше рангов/титулов: все игроки срезов топов не вытесняются, а игроки на
+     * местах, которые показывают голограммы и стенды, ещё и перечитываются раз в refresh-minutes
+     * (остальные — только пока их запрашивают плейсхолдеры или /baltop).
+     */
+    private DecorCache.Pins decorPins() {
+        Set<UUID> inTop = new HashSet<>();
+        Set<UUID> shown = new HashSet<>();
         for (TopType type : TopType.all()) {
             Snapshot snapshot = topManager.snapshot(type);
             for (TopEntry entry : snapshot.entries()) {
-                out.add(entry.uuid());
+                inTop.add(entry.uuid());
+            }
+            if (!settings.decorInDisplays) {
+                continue;
+            }
+            for (var display : displayRegistry.byType(type)) {
+                for (int place = display.fromPlace(); place <= display.toPlace(); place++) {
+                    TopEntry entry = snapshot.entry(place);
+                    if (entry == null) {
+                        break;
+                    }
+                    shown.add(entry.uuid());
+                }
             }
         }
-        return out;
+        return new DecorCache.Pins(shown, inTop);
     }
 
     /** UUID онлайн-игроков для пересчёта их мест в плейсхолдерах. */
@@ -272,7 +290,7 @@ public final class KTopsPlugin extends JavaPlugin {
         balanceCollector.tickOffline(now);
         headCache.tick(now);
         importTask.tick();
-        decor.tick(now, this::pinnedUuids);
+        decor.tick(now, this::decorPins);
         if (now >= nextPlaceholderRefresh) {
             nextPlaceholderRefresh = now + settings.placeholdersCacheSeconds * 1000L;
             topPlaceholders.refresh(now);

@@ -11,6 +11,7 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Текст ранга/титула: разбор префиксов LuckPerms в любом формате (MiniMessage от kDesign,
@@ -21,7 +22,6 @@ public final class DecorText {
 
     /** Теги шаблонов, которым нужны данные LuckPerms. */
     private static final String[] DECOR_TAGS = {"<rank", "<title", "<display"};
-    private static final String CODES = "0123456789abcdefklmnor";
     private static final String[] COLOR_NAMES = {
             "black", "dark_blue", "dark_green", "dark_aqua", "dark_red", "dark_purple", "gold", "gray",
             "dark_gray", "blue", "green", "aqua", "red", "light_purple", "yellow", "white"
@@ -38,8 +38,9 @@ public final class DecorText {
         if (template == null) {
             return false;
         }
+        String t = template.toLowerCase(Locale.ROOT); // теги MiniMessage регистронезависимы
         for (String tag : DECOR_TAGS) {
-            if (template.contains(tag)) {
+            if (t.contains(tag)) {
                 return true;
             }
         }
@@ -69,39 +70,70 @@ public final class DecorText {
     }
 
     /**
-     * Перевод legacy-кодов в теги MiniMessage. Цветовой код, как и в legacy, сбрасывает
-     * форматирование ({@code <reset>}). Строки без кодов (MiniMessage от kDesign) не меняются.
+     * Перевод legacy-кодов в теги MiniMessage.
+     * <ul>
+     *   <li>Чистый legacy (нет {@code <}): цветовой код, как в legacy, сбрасывает форматирование
+     *       через {@code <reset>}.</li>
+     *   <li>Смешанная строка (MiniMessage-обёртки kDesign вокруг {@code &c}): {@code <reset>} закрыл бы
+     *       чужие теги, и в тексте остались бы «{@code </bold>}». Поэтому цвет ставится без сброса,
+     *       а закрываются только декорации, открытые legacy-кодами этой же строки.</li>
+     * </ul>
+     * Строки без кодов (MiniMessage от kDesign) не меняются.
      */
     static String legacyToMini(String raw) {
         if (raw.indexOf('&') < 0 && raw.indexOf('§') < 0) {
             return raw;
         }
+        boolean mixed = raw.indexOf('<') >= 0;
         StringBuilder out = new StringBuilder(raw.length() + 16);
+        StringBuilder opened = new StringBuilder(); // декорации, открытые legacy-кодами (k l m n o)
         int n = raw.length();
         int i = 0;
         while (i < n) {
             char c = raw.charAt(i);
             if ((c == '&' || c == '§') && i + 1 < n) {
                 char code = Character.toLowerCase(raw.charAt(i + 1));
-                // &#RRGGBB
+                String color = null;
+                int skip = 0;
                 if (code == '#' && i + 8 <= n && isHex(raw, i + 2, 6)) {
-                    out.append("<reset><#").append(raw, i + 2, i + 8).append('>');
-                    i += 8;
-                    continue;
-                }
-                // &x&R&R&G&G&B&B
-                if (code == 'x' && i + 14 <= n && isRepeatedHex(raw, i + 2)) {
-                    out.append("<reset><#");
+                    color = "#" + raw.substring(i + 2, i + 8);         // &#RRGGBB
+                    skip = 8;
+                } else if (code == 'x' && i + 14 <= n && isRepeatedHex(raw, i + 2)) {
+                    StringBuilder hex = new StringBuilder("#");        // &x&R&R&G&G&B&B
                     for (int k = 0; k < 6; k++) {
-                        out.append(raw.charAt(i + 3 + k * 2));
+                        hex.append(raw.charAt(i + 3 + k * 2));
                     }
-                    out.append('>');
-                    i += 14;
+                    color = hex.toString();
+                    skip = 14;
+                } else if ((code >= '0' && code <= '9') || (code >= 'a' && code <= 'f')) {
+                    color = COLOR_NAMES[Character.digit(code, 16)];
+                    skip = 2;
+                }
+                if (color != null) {
+                    if (mixed) {
+                        closeOpened(out, opened);
+                    } else {
+                        out.append("<reset>");
+                    }
+                    out.append('<').append(color).append('>');
+                    i += skip;
                     continue;
                 }
-                int idx = CODES.indexOf(code);
-                if (idx >= 0) {
-                    out.append(tag(code));
+                String decoration = decoration(code);
+                if (decoration != null) {
+                    out.append('<').append(decoration).append('>');
+                    if (opened.indexOf(String.valueOf(code)) < 0) {
+                        opened.append(code);
+                    }
+                    i += 2;
+                    continue;
+                }
+                if (code == 'r') {
+                    if (mixed) {
+                        closeOpened(out, opened);
+                    } else {
+                        out.append("<reset>");
+                    }
                     i += 2;
                     continue;
                 }
@@ -112,20 +144,25 @@ public final class DecorText {
         return out.toString();
     }
 
-    private static String tag(char code) {
-        if (code >= '0' && code <= '9') {
-            return "<reset><" + COLOR_NAMES[code - '0'] + ">";
+    /**
+     * Закрыть декорации, открытые legacy-кодами, в обратном порядке. Закрывается ровно свой тег,
+     * поэтому обёртки kDesign ({@code <bold>…</bold>} вокруг всего титула) продолжают действовать.
+     */
+    private static void closeOpened(StringBuilder out, StringBuilder opened) {
+        for (int k = opened.length() - 1; k >= 0; k--) {
+            out.append("</").append(decoration(opened.charAt(k))).append('>');
         }
-        if (code >= 'a' && code <= 'f') {
-            return "<reset><" + COLOR_NAMES[code - 'a' + 10] + ">";
-        }
+        opened.setLength(0);
+    }
+
+    private static String decoration(char code) {
         return switch (code) {
-            case 'k' -> "<obfuscated>";
-            case 'l' -> "<bold>";
-            case 'm' -> "<strikethrough>";
-            case 'n' -> "<underlined>";
-            case 'o' -> "<italic>";
-            default -> "<reset>";
+            case 'k' -> "obfuscated";
+            case 'l' -> "bold";
+            case 'm' -> "strikethrough";
+            case 'n' -> "underlined";
+            case 'o' -> "italic";
+            default -> null;
         };
     }
 
@@ -158,18 +195,20 @@ public final class DecorText {
     /**
      * Убрать пробелы по краям и повторяющиеся пробелы внутри, сохранив стили. Нужно, когда
      * у игрока нет ранга или титула (шаблон «{@code <rank> <nickname> <title>}» дал бы
-     * лишние пробелы) или префикс LuckPerms сам заканчивается пробелом.
+     * лишние пробелы) или префикс LuckPerms сам заканчивается пробелом. Перевод строки
+     * ({@code <newline>}) сохраняется: серия пробелов с переводом строки сжимается в один
+     * перевод строки, а по краям обрезается — так «ранг / ник / титул» в столбик тоже
+     * не оставляет пустых строк, если части нет.
      */
     public static Component collapse(Component input) {
         List<Run> runs = new ArrayList<>();
         flatten(input, Style.empty(), runs);
-        // Посимвольно: какой пробел оставить. Непрозрачные компоненты считаются «не пробелом».
         StringBuilder all = new StringBuilder();
         List<Integer> owner = new ArrayList<>();
         for (int r = 0; r < runs.size(); r++) {
             Run run = runs.get(r);
             if (run.opaque() != null) {
-                all.append('\u0000');
+                all.append(OPAQUE);
                 owner.add(r);
             } else {
                 for (int k = 0; k < run.text().length(); k++) {
@@ -181,20 +220,27 @@ public final class DecorText {
         int n = all.length();
         boolean[] keep = new boolean[n];
         boolean seenContent = false;
-        boolean pendingSpace = false;
-        int pendingAt = -1;
+        int pendingAt = -1;          // какой пробельный символ серии оставить
+        boolean pendingNewline = false;
         for (int k = 0; k < n; k++) {
             char c = all.charAt(k);
-            if (c != '\u0000' && Character.isWhitespace(c)) {
-                if (seenContent && !pendingSpace) {
-                    pendingSpace = true;
+            boolean opaque = runs.get(owner.get(k)).opaque() != null;
+            if (!opaque && Character.isWhitespace(c)) {
+                if (!seenContent) {
+                    continue;
+                }
+                if (c == '\n' && !pendingNewline) {
+                    pendingAt = k;
+                    pendingNewline = true;
+                } else if (pendingAt < 0) {
                     pendingAt = k;
                 }
                 continue;
             }
-            if (pendingSpace) {
+            if (pendingAt >= 0) {
                 keep[pendingAt] = true;
-                pendingSpace = false;
+                pendingAt = -1;
+                pendingNewline = false;
             }
             keep[k] = true;
             seenContent = true;
@@ -207,14 +253,17 @@ public final class DecorText {
                 continue;
             }
             int r = owner.get(k);
-            Run run = runs.get(r);
             if (r != segmentRun) {
                 flush(parts, runs, segmentRun, segment);
                 segmentRun = r;
             }
+            Run run = runs.get(r);
             if (run.opaque() == null) {
                 char c = all.charAt(k);
-                segment.append(Character.isWhitespace(c) ? ' ' : c);
+                segment.append(c == '\n' ? '\n' : Character.isWhitespace(c) ? ' ' : c);
+            } else {
+                flush(parts, runs, r, segment);
+                segmentRun = -1;
             }
         }
         flush(parts, runs, segmentRun, segment);
@@ -226,6 +275,9 @@ public final class DecorText {
         }
         return Component.text().append(parts).build();
     }
+
+    /** Заполнитель непрозрачного компонента (translatable/keybind/...) в посимвольной раскладке. */
+    private static final char OPAQUE = 'x';
 
     private static void flush(List<Component> parts, List<Run> runs, int r, StringBuilder segment) {
         if (r < 0) {
@@ -246,12 +298,13 @@ public final class DecorText {
             if (!text.content().isEmpty()) {
                 out.add(new Run(text.content(), style, null));
             }
-            for (Component child : component.children()) {
-                flatten(child, style, out);
-            }
         } else {
-            // translatable/keybind/score/selector — оставляем как есть, со всеми детьми
-            out.add(new Run("", style, component.style(style)));
+            // translatable/keybind/score/selector — сам компонент как есть (без детей:
+            // они обрабатываются ниже, как у текста, чтобы пробелы схлопывались и после него)
+            out.add(new Run("", style, component.children(List.of()).style(style)));
+        }
+        for (Component child : component.children()) {
+            flatten(child, style, out);
         }
     }
 

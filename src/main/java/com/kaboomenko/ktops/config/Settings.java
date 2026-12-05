@@ -76,6 +76,7 @@ public final class Settings {
     public final String decorDisplayFormat;
     public final int decorRefreshMinutes;
     public final int decorLookupsPerTick;
+    public final double decorMaxMillisPerTick;
     /** Используют ли шаблоны голограмм/подписей стендов ранг или титул (тогда их грузим). */
     public final boolean decorInDisplays;
 
@@ -169,6 +170,7 @@ public final class Settings {
         decorDisplayFormat = c.getString("kdesign.display-format", "<rank> <white><nickname></white> <title>");
         decorRefreshMinutes = clamp(c.getInt("kdesign.refresh-minutes", 10), 1, 1440);
         decorLookupsPerTick = clamp(c.getInt("kdesign.lookups-per-tick", 2), 1, 50);
+        decorMaxMillisPerTick = clampD(c.getDouble("kdesign.max-millis-per-tick", 1.0D), 0.1D, 50.0D);
         boolean decorUsed = com.kaboomenko.ktops.decor.DecorText.usesAny(stand.labelLines());
         for (TopType type : TopType.all()) {
             for (TextFormat f : List.of(hologramFormats.get(type), hologramSingleFormats.get(type))) {
@@ -217,7 +219,8 @@ public final class Settings {
 
     /** Настройки кэша рангов/титулов (LuckPerms, kDesign). */
     public com.kaboomenko.ktops.decor.DecorCache.Options decorOptions() {
-        return new com.kaboomenko.ktops.decor.DecorCache.Options(decorRefreshMinutes * 60_000L, decorLookupsPerTick, 8);
+        return new com.kaboomenko.ktops.decor.DecorCache.Options(decorRefreshMinutes * 60_000L, decorLookupsPerTick, 8,
+                (long) (decorMaxMillisPerTick * 1_000_000L));
     }
 
     /** Настройки резолвера плейсхолдеров PlaceholderAPI. */

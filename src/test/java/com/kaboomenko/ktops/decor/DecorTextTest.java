@@ -120,4 +120,62 @@ class DecorTextTest {
                 DecorText.resolver(Decor.EMPTY, "<red>x", "<nickname>"));
         assertEquals("<red>x", plain(esc));
     }
+
+    @Test
+    void mixedMiniMessageAndLegacyKeepsWrappers() {
+        // kDesign: формат титула "&c{text}" + /kdesign title bold on → "<bold>&cHero</bold>"
+        Decor d = Decor.of("<bold>&6VIP</bold>", "<bold>&cHero</bold>", 1L);
+        assertEquals("VIP", plain(d.rank()));
+        assertEquals("Hero", plain(d.title()));
+        assertFalse(d.titleLegacy().contains("<"), d.titleLegacy());
+        TextComponent hero = leaves(d.title()).get(0);
+        assertEquals(NamedTextColor.RED, hero.color());
+        assertEquals(TextDecoration.State.TRUE, hero.decoration(TextDecoration.BOLD));
+        // magic edges + bold/italic + токен kLocalization
+        Decor magic = Decor.of("", "<italic><bold>&c<obfuscated>!</obfuscated>{kdesign_title_hero_red}"
+                + "&c<obfuscated>!</obfuscated></bold></italic>", 2L);
+        assertEquals("!{kdesign_title_hero_red}!", plain(magic.title()));
+        assertFalse(magic.titleLegacy().contains("</"), magic.titleLegacy());
+        // в смешанной строке следующий цвет закрывает только legacy-декорации, обёртка остаётся
+        assertEquals("<bold><gold>A<italic>B</italic><red>C</bold>",
+                DecorText.legacyToMini("<bold>&6A&oB&cC</bold>"));
+        assertEquals("<i>X<bold><underlined>Y</underlined></bold><red>Z</i>",
+                DecorText.legacyToMini("<i>X&l&nY&cZ</i>"));
+        Decor dec = Decor.of("<underlined>&lX&cY</underlined>", "", 3L);
+        List<TextComponent> parts = leaves(dec.rank());
+        assertEquals(TextDecoration.State.TRUE, parts.get(0).decoration(TextDecoration.BOLD));
+        TextComponent y = parts.get(parts.size() - 1);
+        assertEquals("Y", y.content());
+        assertFalse(y.decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE);
+        assertEquals(TextDecoration.State.TRUE, y.decoration(TextDecoration.UNDERLINED));
+        assertEquals(NamedTextColor.RED, y.color());
+        assertFalse(dec.rankLegacy().contains("<"), dec.rankLegacy());
+    }
+
+    @Test
+    void decorTagsAreCaseInsensitive() {
+        assertTrue(DecorText.uses("<yellow>#<place> <Display>"));
+        assertTrue(DecorText.uses("<RANK> <player>"));
+        assertTrue(DecorText.uses("<Title>"));
+    }
+
+    @Test
+    void newlinesSurviveAndCollapseLikeSpaces() {
+        String column = "<rank><newline><white><nickname></white><newline><title>";
+        Decor full = Decor.of("&cKing", "&eHero", 1L);
+        assertEquals("King\nBob\nHero", plain(DecorText.display(full, "Bob", column)));
+        // нет ранга — нет пустой первой строки
+        assertEquals("Bob\nHero", plain(DecorText.display(Decor.of("", "&eHero", 2L), "Bob", column)));
+        assertEquals("Bob", plain(DecorText.display(Decor.EMPTY, "Bob", column)));
+        // пробелы вокруг перевода строки убираются
+        assertEquals("A\nB", plain(DecorText.collapse(Component.text(" A  \n  B "))));
+    }
+
+    @Test
+    void collapseHandlesChildrenOfNonTextComponents() {
+        Component c = Component.text().append(Component.text("A "))
+                .append(Component.translatable("x.y").append(Component.text("   B   ")))
+                .append(Component.text("   ")).build();
+        assertEquals("A x.y B", plain(DecorText.collapse(c)));
+    }
 }

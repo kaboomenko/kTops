@@ -114,7 +114,7 @@ public final class HologramDisplay extends AbstractDisplay {
             } else {
                 names[i] = entry.name();
                 values[i] = formatter.format(type, entry.value());
-                decors[i] = useDecor ? decorCache.get(entry.uuid()) : Decor.EMPTY;
+                decors[i] = useDecor ? decorCache.getNow(entry.uuid()) : Decor.EMPTY;
                 signature.append(entry.name()).append('\u0000').append(values[i])
                         .append('\u0000').append(decors[i].stamp());
             }

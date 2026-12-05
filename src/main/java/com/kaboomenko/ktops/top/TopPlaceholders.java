@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicIntegerArray;
+import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
@@ -134,6 +135,9 @@ public final class TopPlaceholders {
     private final AtomicIntegerArray viewerUsed = new AtomicIntegerArray(TYPES.length);
     /** До какого места запрашивали ранг/титул — столько записей подгружаем заранее при смене топа. */
     private final AtomicIntegerArray decorDepth = new AtomicIntegerArray(TYPES.length);
+    /** Когда последний раз запрашивали самое глубокое место; давно — глубина сбрасывается. */
+    private final AtomicLongArray decorDepthAt = new AtomicLongArray(TYPES.length);
+    private static final long DECOR_DEPTH_TTL_MILLIS = 5L * 60_000L;
     private final List<ConcurrentHashMap<UUID, ViewerEntry>> viewers = new ArrayList<>(TYPES.length);
 
     /**
@@ -174,6 +178,7 @@ public final class TopPlaceholders {
         for (int i = 0; i < TYPES.length; i++) {
             caches.set(i, null);
             viewers.get(i).clear();
+            decorDepth.set(i, 0);
         }
     }
 
@@ -328,7 +333,11 @@ public final class TopPlaceholders {
             cache.formatted[k] = format.format(type, entries.get(k).value());
         }
         caches.set(i, cache); // volatile-публикация: читатели видят заполненный formatted
-        // Новые игроки на запрашиваемых местах: ранг/титул начинают грузиться сразу
+        // Новые игроки на запрашиваемых местах: ранг/титул начинают грузиться сразу.
+        // Глубина, которую давно не запрашивали (разовый /papi parse ..._100), сбрасывается.
+        if (decorDepth.get(i) > 0 && now - decorDepthAt.get(i) > DECOR_DEPTH_TTL_MILLIS) {
+            decorDepth.set(i, 0);
+        }
         int prefetch = Math.min(decorDepth.get(i), entries.size());
         for (int k = 0; k < prefetch; k++) {
             decor.apply(entries.get(k).uuid());
@@ -455,8 +464,9 @@ public final class TopPlaceholders {
     /** Ранг/титул игрока на месте; запоминает глубину для предзагрузки. Любой поток. */
     private Decor decorOf(TopType type, TopEntry entry, int place) {
         int i = type.ordinal();
-        if (decorDepth.get(i) < place) {
+        if (place >= decorDepth.get(i)) {
             decorDepth.accumulateAndGet(i, place, Math::max);
+            decorDepthAt.set(i, clock.getAsLong());
         }
         return decor.apply(entry.uuid());
     }

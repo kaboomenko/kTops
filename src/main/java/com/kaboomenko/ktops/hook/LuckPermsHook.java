@@ -62,10 +62,11 @@ public final class LuckPermsHook {
             }
             LuckPerms lp = provider.getProvider();
             // Событие приходит при любом пересчёте данных игрока, в том числе после команд kDesign
-            // и смены группы; обрабатываем только тех, кто сейчас в топах (иначе — пустая проверка).
+            // и смены группы. Здесь (поток LuckPerms) только ставим отслеживаемого игрока в очередь:
+            // данные прочитаются в главном потоке, в порядке изменений.
             EventSubscription<UserDataRecalculateEvent> sub = lp.getEventBus().subscribe(plugin,
                     UserDataRecalculateEvent.class,
-                    event -> cache.accept(event.getUser().getUniqueId(), () -> meta(event.getData())));
+                    event -> cache.accept(event.getUser().getUniqueId()));
             return new Impl(lp, sub);
         }
 

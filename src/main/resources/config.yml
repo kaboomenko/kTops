@@ -146,13 +146,16 @@ kdesign:
   enabled: true
   # «Всё в одну строку»: тег <display> в голограммах/стендах/командах и %ktops_<тип>_display_<место>%.
   # Теги: <rank> <nickname> <title>. Пробелы у игрока без ранга или титула убираются сами.
+  # Можно и в столбик для голограмм/стендов: "<rank><newline><nickname><newline><title>".
   # Не оборачивайте <title> в <gradient>: при kLocalization титул — токен, градиент его разобьёт.
   display-format: "<rank> <white><nickname></white> <title>"
   # Как часто перечитывать ранг/титул офлайн-игроков из LuckPerms (минуты).
   # Изменения через kDesign/LuckPerms и у онлайн-игроков применяются сразу, по событию LuckPerms.
   refresh-minutes: 10
-  # Сколько офлайн-игроков загружать из базы LuckPerms за тик (онлайн-игроки — без ограничения)
+  # Сколько офлайн-игроков загружать из базы LuckPerms за тик
   lookups-per-tick: 2
+  # Сколько времени тика можно тратить на разбор рангов/титулов (мс); остальное — в следующих тиках
+  max-millis-per-tick: 1.0
 
 placeholders:
   # Расширение PlaceholderAPI (идентификатор ktops), если PlaceholderAPI установлен.

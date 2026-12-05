@@ -169,7 +169,7 @@ public final class StandDisplay extends AbstractDisplay {
         if (label != null && label.isValid()) {
             String value = entry == null ? null : plugin.formatter().format(type, entry.value());
             Decor decor = entry == null || !plugin.settings().decorInDisplays ? Decor.EMPTY
-                    : plugin.decor().get(entry.uuid());
+                    : plugin.decor().getNow(entry.uuid());
             String signature = entry == null ? "\u0001"
                     : entry.name() + '\u0000' + value + '\u0000' + decor.stamp();
             if (!signature.equals(labelSignature)) {

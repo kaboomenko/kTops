@@ -60,5 +60,6 @@ admin:
     - "<gray>Игроков в базе: <yellow><players><gray>, онлайн: <yellow><online>"
     - "<gray>Экономика: <yellow><economy>"
     - "<gray>Голограмм: <yellow><holograms><gray>, стендов: <yellow><stands>"
-    - "<gray>Ранги и титулы: <yellow><decor>"
     - "<gray>Несохранённых записей: <yellow><dirty>"
+  info-decor:
+    - "<gray>Ранги и титулы: <yellow><decor>"
