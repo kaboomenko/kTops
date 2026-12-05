@@ -134,6 +134,18 @@ import:
   # Лимит времени на тик для импорта (на игрока приходится несколько чтений с диска)
   max-millis-per-tick: 2.0
 
+placeholders:
+  # Расширение PlaceholderAPI (идентификатор ktops), если PlaceholderAPI установлен.
+  # %ktops_<тип>_name_<место>% / value / raw / uuid / line, %ktops_<тип>_place% / value / raw / size / title
+  enabled: true
+  # Что показывать, если на месте никого нет
+  empty-name: "---"
+  empty-value: "---"
+  # Что показывать игроку вне топа в %ktops_<тип>_place%
+  not-ranked: "-"
+  # Как часто пересчитывать место и значение самого игрока (секунды). Срез топа кэшируется по версии.
+  cache-seconds: 2
+
 # Игроки, которых никогда не показывать в топах (также право ktops.hidden)
 excluded:
   names: []

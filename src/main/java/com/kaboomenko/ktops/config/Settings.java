@@ -72,6 +72,12 @@ public final class Settings {
     public final int importBatchPerTick;
     public final double importMaxMillisPerTick;
 
+    public final boolean placeholdersEnabled;
+    public final String placeholdersEmptyName;
+    public final String placeholdersEmptyValue;
+    public final String placeholdersNotRanked;
+    public final int placeholdersCacheSeconds;
+
     /** Предупреждения, собранные при чтении конфига (выводятся плагином в лог). */
     public final List<String> warnings;
 
@@ -152,6 +158,12 @@ public final class Settings {
         importBatchPerTick = clamp(c.getInt("import.batch-per-tick", 5), 1, 200);
         importMaxMillisPerTick = clampD(c.getDouble("import.max-millis-per-tick", 2.0D), 0.1D, 50.0D);
 
+        placeholdersEnabled = c.getBoolean("placeholders.enabled", true);
+        placeholdersEmptyName = c.getString("placeholders.empty-name", "---");
+        placeholdersEmptyValue = c.getString("placeholders.empty-value", "---");
+        placeholdersNotRanked = c.getString("placeholders.not-ranked", "-");
+        placeholdersCacheSeconds = clamp(c.getInt("placeholders.cache-seconds", 2), 1, 3600);
+
         Set<String> names = new HashSet<>();
         for (String n : c.getStringList("excluded.names")) {
             names.add(n.toLowerCase(Locale.ROOT));
@@ -180,6 +192,12 @@ public final class Settings {
     /** Глубина топа, нужная командам (страницы). */
     public int commandDepth() {
         return pageSize * maxPages;
+    }
+
+    /** Настройки резолвера плейсхолдеров PlaceholderAPI. */
+    public com.kaboomenko.ktops.top.TopPlaceholders.Options placeholderOptions() {
+        return new com.kaboomenko.ktops.top.TopPlaceholders.Options(
+                placeholdersEmptyName, placeholdersEmptyValue, placeholdersNotRanked, placeholdersCacheSeconds * 1000L);
     }
 
     private static TextStyle readStyle(ConfigurationSection s, TextStyle d) {

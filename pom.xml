@@ -18,6 +18,7 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <paper.version>1.21.4-R0.1-SNAPSHOT</paper.version>
         <vault.version>1.7.1</vault.version>
+        <placeholderapi.version>2.11.6</placeholderapi.version>
         <sqlite.version>3.53.4.0</sqlite.version>
         <junit.version>5.10.2</junit.version>
     </properties>
@@ -31,6 +32,10 @@
             <id>jitpack</id>
             <url>https://jitpack.io</url>
         </repository>
+        <repository>
+            <id>extendedclip</id>
+            <url>https://repo.extendedclip.com/releases/</url>
+        </repository>
     </repositories>
 
     <dependencies>
@@ -38,6 +43,13 @@
             <groupId>io.papermc.paper</groupId>
             <artifactId>paper-api</artifactId>
             <version>${paper.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <!-- PlaceholderAPI (необязателен): расширение регистрируется только если плагин установлен -->
+        <dependency>
+            <groupId>me.clip</groupId>
+            <artifactId>placeholderapi</artifactId>
+            <version>${placeholderapi.version}</version>
             <scope>provided</scope>
         </dependency>
         <dependency>

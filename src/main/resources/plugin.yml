@@ -4,7 +4,7 @@ main: com.kaboomenko.ktops.KTopsPlugin
 api-version: '1.21'
 author: kaboomenko
 description: Топы по балансу, киллам и наигранному времени — арморстенды, голограммы, команды.
-softdepend: [Vault, Essentials]
+softdepend: [Vault, Essentials, PlaceholderAPI]
 
 # Драйвер SQLite скачивается сервером с Maven Central при первом запуске.
 libraries:

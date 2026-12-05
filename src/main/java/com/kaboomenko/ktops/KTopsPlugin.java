@@ -17,7 +17,9 @@ import com.kaboomenko.ktops.display.DisplayRegistry;
 import com.kaboomenko.ktops.display.DisplayUpdater;
 import com.kaboomenko.ktops.display.HeadCache;
 import com.kaboomenko.ktops.display.StandPresets;
+import com.kaboomenko.ktops.hook.PlaceholderApiHook;
 import com.kaboomenko.ktops.top.TopManager;
+import com.kaboomenko.ktops.top.TopPlaceholders;
 import com.kaboomenko.ktops.top.TopType;
 import com.kaboomenko.ktops.top.ValueFormatter;
 import org.bukkit.NamespacedKey;
@@ -51,6 +53,8 @@ public final class KTopsPlugin extends JavaPlugin {
     private StandPresets standPresets;
     private DisplayRegistry displayRegistry;
     private DisplayUpdater displayUpdater;
+    private TopPlaceholders topPlaceholders;
+    private long nextPlaceholderRefresh;
     private final List<BukkitTask> tasks = new ArrayList<>();
 
     @Override
@@ -110,6 +114,9 @@ public final class KTopsPlugin extends JavaPlugin {
         displayRegistry.load();
         displayRegistry.updateDepth();
         displayRegistry.spawnAll();
+        topPlaceholders = new TopPlaceholders(topManager, formatter::format, messages::title,
+                () -> messages.raw("top.line"), settings.placeholderOptions());
+        PlaceholderApiHook.register(this);
         startTasks();
         getSLF4JLogger().info("kTops включён");
     }
@@ -117,6 +124,7 @@ public final class KTopsPlugin extends JavaPlugin {
     @Override
     public void onDisable() {
         stopTasks();
+        PlaceholderApiHook.unregister();
         if (displayRegistry != null) {
             displayRegistry.despawnAll();
         }
@@ -171,6 +179,8 @@ public final class KTopsPlugin extends JavaPlugin {
         displayRegistry.updateDepth();
         displayRegistry.spawnAll();
         displayUpdater.reset();
+        topPlaceholders.reload(settings.placeholderOptions());
+        PlaceholderApiHook.register(this);
         stopTasks();
         startTasks();
     }
@@ -196,13 +206,17 @@ public final class KTopsPlugin extends JavaPlugin {
         tasks.clear();
     }
 
-    /** Одна задача на тик: батчи онлайна, оффлайн-скан балансов, головы, импорт. */
+    /** Одна задача на тик: батчи онлайна, оффлайн-скан балансов, головы, импорт, кэш плейсхолдеров. */
     private void tick() {
         long now = System.currentTimeMillis();
         onlineTicker.tick(now);
         balanceCollector.tickOffline(now);
         headCache.tick(now);
         importTask.tick();
+        if (now >= nextPlaceholderRefresh) {
+            nextPlaceholderRefresh = now + settings.placeholdersCacheSeconds * 1000L;
+            topPlaceholders.refresh(now);
+        }
     }
 
     private void flushDirty() {
@@ -253,4 +267,5 @@ public final class KTopsPlugin extends JavaPlugin {
     public StandPresets standPresets() { return standPresets; }
     public DisplayRegistry displayRegistry() { return displayRegistry; }
     public DisplayUpdater displayUpdater() { return displayUpdater; }
+    public TopPlaceholders topPlaceholders() { return topPlaceholders; }
 }
