@@ -3,6 +3,7 @@ package com.kaboomenko.ktops.top;
 import com.kaboomenko.ktops.data.PlayerRecord;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -112,5 +113,45 @@ class RankingTest {
         manager.setName(a, "renamed");
         assertEquals("renamed", manager.snapshot(TopType.KILLS).entry(1).name());
         assertEquals(1, manager.placeOf(TopType.KILLS, a.uuid()));
+    }
+
+    @Test
+    void sizeCountsOnlyPositiveValuesWhenHidingZeros() {
+        TopManager manager = new TopManager(3, true, Set.of(), Set.of());
+        PlayerRecord a = manager.getOrCreate(UUID.randomUUID(), "a");
+        PlayerRecord b = manager.getOrCreate(UUID.randomUUID(), "b");
+        assertEquals(0, manager.size(TopType.KILLS));
+        manager.setKills(a, 2);
+        assertEquals(1, manager.size(TopType.KILLS));
+        manager.setKills(b, 1);
+        assertEquals(2, manager.size(TopType.KILLS));
+        manager.setKills(a, 0);
+        assertEquals(1, manager.size(TopType.KILLS));
+        manager.setPermHidden(b, true); // скрытый игрок уходит из топа
+        assertEquals(0, manager.size(TopType.KILLS));
+        manager.setPermHidden(b, false);
+        assertEquals(1, manager.size(TopType.KILLS));
+        assertEquals(2, manager.ranking(TopType.KILLS).totalSize());
+
+        // Без hide-zero-values считаются все учтённые
+        manager.applySettings(false, Set.of(), Set.of());
+        assertEquals(2, manager.size(TopType.KILLS));
+
+        // Обход по местам совпадает с порядком топа
+        List<String> visited = new ArrayList<>();
+        manager.forEachVisible(TopType.KILLS, (r, place) -> {
+            visited.add(place + ":" + r.name());
+            return true;
+        });
+        assertEquals(List.of("1:b", "2:a"), visited);
+
+        // При hide-zero-values обход останавливается на нулях
+        manager.applySettings(true, Set.of(), Set.of());
+        visited.clear();
+        manager.forEachVisible(TopType.KILLS, (r, place) -> {
+            visited.add(place + ":" + r.name());
+            return true;
+        });
+        assertEquals(List.of("1:b"), visited);
     }
 }

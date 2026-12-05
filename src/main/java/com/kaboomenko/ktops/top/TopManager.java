@@ -189,8 +189,14 @@ public final class TopManager {
         return rankings.get(type).placeOf(records.get(uuid));
     }
 
+    /** Игроков в топе (при hide-zero-values нулевые не считаются). */
     public int size(TopType type) {
         return rankings.get(type).size();
+    }
+
+    /** Обход видимых записей топа по порядку мест. */
+    public void forEachVisible(TopType type, Ranking.Visitor visitor) {
+        rankings.get(type).forEachVisible(visitor);
     }
 
     public void setDepth(TopType type, int depth) {

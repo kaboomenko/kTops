@@ -7,11 +7,14 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
@@ -26,10 +29,11 @@ import java.util.function.Supplier;
  *   <li>{@code place}, {@code value}, {@code raw} — место и значение самого игрока;</li>
  *   <li>{@code size} — игроков в топе, {@code title} — название топа.</li>
  * </ul>
- * Оптимизация: срез топа и отформатированные строки кэшируются по версии топа, место игрока —
- * с TTL. Плагины вроде TAB запрашивают плейсхолдеры из других потоков, поэтому структуры
- * данных топа читаются только в главном потоке (см. {@link #resolve(UUID, String, boolean)}),
- * а остальным отдаётся последнее опубликованное состояние.
+ * Потоки: плагины вроде TAB запрашивают плейсхолдеры из своих потоков, поэтому структуры топа,
+ * {@link ValueFormat} (Vault, DecimalFormat) и конфиги читаются только в главном потоке — в
+ * {@link #refresh(long)} и в вызовах {@link #resolve} с {@code mainThread=true}. Там готовится
+ * опубликованное состояние: срез топа с уже отформатированными значениями и места онлайн-игроков.
+ * Остальные потоки читают только его; из потокобезопасного там лишь MiniMessage → legacy и BigDecimal.
  */
 public final class TopPlaceholders {
 
@@ -41,18 +45,29 @@ public final class TopPlaceholders {
         String format(TopType type, double value);
     }
 
-    /** Срез топа одной версии и лениво вычисляемые строки для каждого места. */
+    /** Срез топа одной версии; строки для мест вычисляются лениво из уже отформатированных значений. */
     private static final class TypeCache {
         final Snapshot snapshot;
+        final Component title;
+        final String titleLegacy;
+        final String template;
+        final long builtAt;
+        /** Вывод ValueFormat для каждого места — заполняется в главном потоке до публикации. */
+        final String[] formatted;
         final String[] names;
         final String[] values;
         final String[] raws;
         final String[] uuids;
         final String[] lines;
 
-        TypeCache(Snapshot snapshot) {
+        TypeCache(Snapshot snapshot, Component title, String titleLegacy, String template, long builtAt) {
             this.snapshot = snapshot;
+            this.title = title;
+            this.titleLegacy = titleLegacy;
+            this.template = template;
+            this.builtAt = builtAt;
             int n = snapshot.size();
+            formatted = new String[n];
             names = new String[n];
             values = new String[n];
             raws = new String[n];
@@ -61,41 +76,60 @@ public final class TopPlaceholders {
         }
     }
 
-    /** Место/значение конкретного игрока; пересчитывается в главном потоке не чаще cacheMillis. */
+    /** Значение игрока, отформатированное в главном потоке; legacy/raw считаются лениво. */
+    private static final class Shown {
+        final double value;
+        final String formatted;
+        volatile String legacy;
+        volatile String raw;
+
+        Shown(double value, String formatted) {
+            this.value = value;
+            this.formatted = formatted;
+        }
+    }
+
+    /** Место и значение конкретного игрока. Пишется только в главном потоке. */
     private static final class ViewerEntry {
         volatile int place = -1;
-        volatile String value;
-        volatile String raw;
+        volatile Shown shown;
         volatile long computedAt;
-        volatile long lastRequested;
+        volatile long lastActive;
     }
 
     private static final TopType[] TYPES = TopType.all();
+    private static final long MIN_IDLE_EVICT_MILLIS = 10L * 60_000L;
 
     private final TopManager top;
     private final ValueFormat format;
     private final Function<TopType, Component> titles;
     private final Supplier<String> lineTemplate;
+    private final Supplier<? extends Collection<UUID>> online;
     private final LongSupplier clock;
     private final MiniMessage mini = MiniMessage.miniMessage();
     private final LegacyComponentSerializer legacy = LegacyComponentSerializer.legacySection();
 
     private volatile Options options;
     private final AtomicReferenceArray<TypeCache> caches = new AtomicReferenceArray<>(TYPES.length);
-    private final AtomicReferenceArray<String> titleCache = new AtomicReferenceArray<>(TYPES.length);
+    private final AtomicIntegerArray sizes = new AtomicIntegerArray(TYPES.length);
+    /** 1, если место/значение игрока этого типа когда-либо запрашивали — тогда refresh считает онлайн-игроков. */
+    private final AtomicIntegerArray viewerUsed = new AtomicIntegerArray(TYPES.length);
     private final List<ConcurrentHashMap<UUID, ViewerEntry>> viewers = new ArrayList<>(TYPES.length);
 
     public TopPlaceholders(TopManager top, ValueFormat format, Function<TopType, Component> titles,
-                           Supplier<String> lineTemplate, Options options) {
-        this(top, format, titles, lineTemplate, options, System::currentTimeMillis);
+                           Supplier<String> lineTemplate, Supplier<? extends Collection<UUID>> online,
+                           Options options) {
+        this(top, format, titles, lineTemplate, online, options, System::currentTimeMillis);
     }
 
     public TopPlaceholders(TopManager top, ValueFormat format, Function<TopType, Component> titles,
-                           Supplier<String> lineTemplate, Options options, LongSupplier clock) {
+                           Supplier<String> lineTemplate, Supplier<? extends Collection<UUID>> online,
+                           Options options, LongSupplier clock) {
         this.top = top;
         this.format = format;
         this.titles = titles;
         this.lineTemplate = lineTemplate;
+        this.online = online;
         this.options = options;
         this.clock = clock;
         for (int i = 0; i < TYPES.length; i++) {
@@ -103,12 +137,14 @@ public final class TopPlaceholders {
         }
     }
 
-    /** Применить новые настройки и сбросить кэши (после /ktops reload). Главный поток. */
+    /**
+     * Применить новые настройки и сбросить кэши (после /ktops reload). Главный поток.
+     * Вызывающий должен сразу вызвать {@link #refresh(long)}, чтобы опубликовать новое состояние.
+     */
     public void reload(Options options) {
         this.options = options;
         for (int i = 0; i < TYPES.length; i++) {
             caches.set(i, null);
-            titleCache.set(i, null);
             viewers.get(i).clear();
         }
     }
@@ -133,21 +169,42 @@ public final class TopPlaceholders {
     }
 
     /**
-     * Периодическое обновление из главного потока: публикует свежие срезы и пересчитывает
-     * места игроков, которые недавно запрашивались (для асинхронных потребителей).
+     * Периодическое обновление из главного потока (раз в cache-seconds): публикует свежие срезы,
+     * размеры топов и места игроков — всех онлайн (если места этого типа когда-либо запрашивали)
+     * и тех, кого запрашивали отдельно. Места считаются одним проходом по топу, O(n) на тип.
      */
     public void refresh(long now) {
-        long ttl = options.cacheMillis();
+        long idleEvict = Math.max(MIN_IDLE_EVICT_MILLIS, 10L * options.cacheMillis());
         for (TopType type : TYPES) {
-            typeCache(type, true);
-            Map<UUID, ViewerEntry> map = viewers.get(type.ordinal());
+            int i = type.ordinal();
+            publish(type, now);
+            sizes.set(i, top.size(type));
+            Map<UUID, ViewerEntry> map = viewers.get(i);
+            if (viewerUsed.get(i) != 0) {
+                for (UUID uuid : online.get()) {
+                    map.computeIfAbsent(uuid, k -> new ViewerEntry()).lastActive = now;
+                }
+            }
             if (map.isEmpty()) {
                 continue;
             }
-            map.entrySet().removeIf(e -> now - e.getValue().lastRequested > 2 * ttl + 1000L);
-            for (Map.Entry<UUID, ViewerEntry> e : map.entrySet()) {
-                if (now - e.getValue().computedAt >= ttl) {
-                    compute(type, e.getKey(), e.getValue(), now);
+            map.entrySet().removeIf(e -> now - e.getValue().lastActive > idleEvict);
+            // Копия: записи, добавленные другими потоками во время прохода, дождутся следующего refresh
+            Map<UUID, ViewerEntry> targets = new HashMap<>(map);
+            int[] remaining = {targets.size()};
+            top.forEachVisible(type, (record, place) -> {
+                ViewerEntry entry = targets.get(record.uuid());
+                if (entry != null) {
+                    fill(type, entry, place, type.value(record), now);
+                    return --remaining[0] > 0;
+                }
+                return true;
+            });
+            for (Map.Entry<UUID, ViewerEntry> e : targets.entrySet()) {
+                ViewerEntry entry = e.getValue();
+                if (entry.computedAt != now) {
+                    var record = top.get(e.getKey());
+                    fill(type, entry, -1, record == null ? 0.0D : type.value(record), now);
                 }
             }
         }
@@ -179,8 +236,8 @@ public final class TopPlaceholders {
                 case "place", "position", "rank" -> viewer(type, viewer, mainThread, 0);
                 case "value", "amount" -> viewer(type, viewer, mainThread, 1);
                 case "raw" -> viewer(type, viewer, mainThread, 2);
-                case "size", "count" -> Integer.toString(top.size(type));
-                case "title", "name" -> title(type);
+                case "size", "count" -> Integer.toString(size(type, mainThread));
+                case "title", "name" -> title(type, mainThread);
                 default -> null;
             };
         }
@@ -191,37 +248,71 @@ public final class TopPlaceholders {
         }
         TypeCache cache = typeCache(type, mainThread);
         int idx = place - 1;
-        TopEntry entry = cache.snapshot.entry(place);
+        TopEntry entry = cache == null ? null : cache.snapshot.entry(place);
         Options o = options;
         return switch (key) {
             case "name", "player" -> entry == null ? o.emptyName()
                     : cached(cache.names, idx, () -> entry.name());
             case "value", "amount" -> entry == null ? o.emptyValue()
-                    : cached(cache.values, idx, () -> toLegacy(format.format(type, entry.value())));
+                    : cached(cache.values, idx, () -> toLegacy(cache.formatted[idx]));
             case "raw" -> entry == null ? o.emptyValue()
                     : cached(cache.raws, idx, () -> raw(type, entry.value()));
             case "uuid" -> entry == null ? "" : cached(cache.uuids, idx, () -> entry.uuid().toString());
             case "line" -> entry == null ? o.emptyValue()
-                    : cached(cache.lines, idx, () -> line(type, entry));
+                    : cached(cache.lines, idx, () -> line(cache, entry, idx));
             default -> null;
         };
     }
 
     // ---------- внутреннее ----------
 
-    private TypeCache typeCache(TopType type, boolean mainThread) {
+    /** Опубликовать срез типа, если версия топа изменилась. Только главный поток. */
+    private TypeCache publish(TopType type, long now) {
         int i = type.ordinal();
         TypeCache cache = caches.get(i);
-        if (mainThread) {
-            Snapshot snapshot = top.snapshot(type);
-            if (cache == null || cache.snapshot.version() != snapshot.version()) {
-                cache = new TypeCache(snapshot);
-                caches.set(i, cache);
-            }
-        } else if (cache == null) {
-            cache = new TypeCache(new Snapshot(type, -1L, List.of()));
+        Snapshot snapshot = top.snapshot(type);
+        if (cache != null && cache.snapshot.version() == snapshot.version()) {
+            return cache;
+        }
+        Component title = titles.apply(type);
+        cache = new TypeCache(snapshot, title, legacy.serialize(title), lineTemplate.get(), now);
+        List<TopEntry> entries = snapshot.entries();
+        for (int k = 0; k < cache.formatted.length; k++) {
+            cache.formatted[k] = format.format(type, entries.get(k).value());
+        }
+        caches.set(i, cache); // volatile-публикация: читатели видят заполненный formatted
+        return cache;
+    }
+
+    /**
+     * Срез для чтения. В главном потоке срез пересобирается не чаще cache-seconds (стоимость —
+     * форматирование depth значений), в остальных отдаётся опубликованный; null — ещё ничего нет.
+     */
+    private TypeCache typeCache(TopType type, boolean mainThread) {
+        TypeCache cache = caches.get(type.ordinal());
+        if (mainThread && (cache == null || clock.getAsLong() - cache.builtAt >= options.cacheMillis())) {
+            return publish(type, clock.getAsLong());
         }
         return cache;
+    }
+
+    private int size(TopType type, boolean mainThread) {
+        int i = type.ordinal();
+        if (mainThread) {
+            int size = top.size(type);
+            sizes.set(i, size);
+            return size;
+        }
+        return sizes.get(i);
+    }
+
+    private String title(TopType type, boolean mainThread) {
+        TypeCache cache = typeCache(type, mainThread);
+        if (cache != null) {
+            return cache.titleLegacy;
+        }
+        // до первой публикации: конфиг только читается, MiniMessage потокобезопасен
+        return legacy.serialize(titles.apply(type));
     }
 
     private String viewer(TopType type, UUID uuid, boolean mainThread, int field) {
@@ -229,49 +320,83 @@ public final class TopPlaceholders {
         if (uuid == null) {
             return field == 0 ? o.notRanked() : o.emptyValue();
         }
+        int i = type.ordinal();
+        if (viewerUsed.get(i) == 0) {
+            viewerUsed.set(i, 1);
+        }
         long now = clock.getAsLong();
-        ViewerEntry entry = viewers.get(type.ordinal()).computeIfAbsent(uuid, k -> new ViewerEntry());
-        entry.lastRequested = now;
-        if (mainThread && now - entry.computedAt >= o.cacheMillis()) {
+        ViewerEntry entry = viewers.get(i).computeIfAbsent(uuid, k -> new ViewerEntry());
+        entry.lastActive = now;
+        if (mainThread && (entry.computedAt == 0L || now - entry.computedAt >= o.cacheMillis())) {
             compute(type, uuid, entry, now);
         }
         if (entry.computedAt == 0L) {
-            return field == 0 ? o.notRanked() : o.emptyValue();
+            // Асинхронный запрос до пересчёта: игрок в опубликованном срезе — отвечаем из него
+            TypeCache cache = caches.get(i);
+            int idx = cache == null ? -1 : indexOf(cache.snapshot, uuid);
+            if (idx < 0) {
+                return field == 0 ? o.notRanked() : o.emptyValue();
+            }
+            return switch (field) {
+                case 0 -> Integer.toString(idx + 1);
+                case 1 -> cached(cache.values, idx, () -> toLegacy(cache.formatted[idx]));
+                default -> cached(cache.raws, idx, () -> raw(type, cache.snapshot.entries().get(idx).value()));
+            };
         }
+        Shown shown = entry.shown;
         return switch (field) {
             case 0 -> entry.place > 0 ? Integer.toString(entry.place) : o.notRanked();
-            case 1 -> entry.value;
-            default -> entry.raw;
+            case 1 -> {
+                String v = shown.legacy;
+                if (v == null) {
+                    v = toLegacy(shown.formatted);
+                    shown.legacy = v;
+                }
+                yield v;
+            }
+            default -> {
+                String v = shown.raw;
+                if (v == null) {
+                    v = raw(type, shown.value);
+                    shown.raw = v;
+                }
+                yield v;
+            }
         };
     }
 
     /** Только главный поток: placeOf обходит дерево топа. */
     private void compute(TopType type, UUID uuid, ViewerEntry entry, long now) {
         var record = top.get(uuid);
-        int place = top.placeOf(type, uuid);
-        double value = record == null ? 0.0D : type.value(record);
+        fill(type, entry, top.placeOf(type, uuid), record == null ? 0.0D : type.value(record), now);
+    }
+
+    /** Только главный поток: форматтер (Vault/DecimalFormat) не потокобезопасен. */
+    private void fill(TopType type, ViewerEntry entry, int place, double value, long now) {
         entry.place = place;
-        entry.value = toLegacy(format.format(type, value));
-        entry.raw = raw(type, value);
+        Shown shown = entry.shown;
+        if (shown == null || shown.value != value) {
+            entry.shown = new Shown(value, format.format(type, value));
+        }
         entry.computedAt = now;
     }
 
-    private String title(TopType type) {
-        int i = type.ordinal();
-        String cached = titleCache.get(i);
-        if (cached == null) {
-            cached = legacy.serialize(titles.apply(type));
-            titleCache.set(i, cached);
+    private static int indexOf(Snapshot snapshot, UUID uuid) {
+        List<TopEntry> entries = snapshot.entries();
+        for (int k = 0; k < entries.size(); k++) {
+            if (entries.get(k).uuid().equals(uuid)) {
+                return k;
+            }
         }
-        return cached;
+        return -1;
     }
 
-    private String line(TopType type, TopEntry entry) {
-        Component component = mini.deserialize(lineTemplate.get(),
-                Placeholder.component("top", titles.apply(type)),
+    private String line(TypeCache cache, TopEntry entry, int idx) {
+        Component component = mini.deserialize(cache.template,
+                Placeholder.component("top", cache.title),
                 Placeholder.unparsed("place", Integer.toString(entry.place())),
                 Placeholder.unparsed("player", entry.name()),
-                Placeholder.parsed("value", format.format(type, entry.value())));
+                Placeholder.parsed("value", cache.formatted[idx]));
         return legacy.serialize(component);
     }
 
@@ -307,7 +432,7 @@ public final class TopPlaceholders {
         String v = slot[idx];
         if (v == null) {
             v = compute.get();
-            slot[idx] = v; // гонка безвредна: все потоки вычисляют одну и ту же строку
+            slot[idx] = v; // гонка безвредна: вычисление потокобезопасно и даёт одну и ту же строку
         }
         return v;
     }

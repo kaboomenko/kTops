@@ -4,11 +4,13 @@ import net.kyori.adventure.text.Component;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TopPlaceholdersTest {
 
@@ -17,31 +19,51 @@ class TopPlaceholdersTest {
     private TopManager manager;
     private TopPlaceholders placeholders;
     private long now;
-    private PlayerRecordHolder players;
+    private final Set<UUID> online = new HashSet<>();
+    /** Форматтер (Vault/DecimalFormat) можно вызывать только из «главного потока» теста. */
+    private boolean formatAllowed = true;
+    private int formatCalls;
 
-    private static final class PlayerRecordHolder {
-        final UUID first = UUID.randomUUID();
-        final UUID second = UUID.randomUUID();
-        final UUID outsider = UUID.randomUUID();
-    }
+    private final UUID first = UUID.randomUUID();
+    private final UUID second = UUID.randomUUID();
+    private final UUID outsider = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
-        manager = new TopManager(10, true, Set.of(), Set.of());
-        players = new PlayerRecordHolder();
-        var a = manager.getOrCreate(players.first, "Alpha");
-        var b = manager.getOrCreate(players.second, "Bravo");
-        manager.getOrCreate(players.outsider, "Zero");
+        create(10);
+    }
+
+    private void create(int depth) {
+        manager = new TopManager(depth, true, Set.of(), Set.of());
+        var a = manager.getOrCreate(first, "Alpha");
+        var b = manager.getOrCreate(second, "Bravo");
+        manager.getOrCreate(outsider, "Zero");
         manager.setBalance(a, 1500.5);
         manager.setBalance(b, 20);
         manager.setKills(a, 3);
         manager.addPlaytime(b, 90 * 60_000L);
         now = 100_000L;
-        placeholders = new TopPlaceholders(manager,
-                (type, value) -> type == TopType.PLAYTIME ? "<gold>" + (long) value / 60_000L + "м" : "$" + value,
+        placeholders = new TopPlaceholders(manager, this::format,
                 type -> Component.text("Топ " + type.id()),
                 () -> "<place>. <player> - <value>",
-                OPTIONS, () -> now);
+                () -> online, OPTIONS, () -> now);
+    }
+
+    private String format(TopType type, double value) {
+        if (!formatAllowed) {
+            throw new AssertionError("форматтер вызван из асинхронного пути");
+        }
+        formatCalls++;
+        return type == TopType.PLAYTIME ? "<gold>" + (long) value / 60_000L + "м" : "$" + value;
+    }
+
+    /** Несколько периодов cache-seconds с refresh, как в tick() плагина. */
+    private void tickFor(long millis) {
+        long end = now + millis;
+        while (now < end) {
+            now += OPTIONS.cacheMillis();
+            placeholders.refresh(now);
+        }
     }
 
     @Test
@@ -52,13 +74,16 @@ class TopPlaceholdersTest {
         assertEquals("$1500.5", placeholders.resolve(null, "balance_value_1", true));
         assertEquals("1500.5", placeholders.resolve(null, "balance_raw_1", true));
         assertEquals("20", placeholders.resolve(null, "balance_raw_2", true));
-        assertEquals(players.first.toString(), placeholders.resolve(null, "balance_uuid_1", true));
+        assertEquals(first.toString(), placeholders.resolve(null, "balance_uuid_1", true));
         assertEquals("0", placeholders.resolve(null, "kills_value_2", true)); // у Bravo 0 киллов → место пустое
         assertEquals("5400", placeholders.resolve(null, "playtime_raw_1", true)); // 90 минут в секундах
         assertEquals("§690м", placeholders.resolve(null, "playtime_value_1", true)); // MiniMessage → legacy
         assertEquals("1. Alpha - $1500.5", placeholders.resolve(null, "balance_line_1", true));
         assertEquals("Топ balance", placeholders.resolve(null, "balance_title", true));
-        assertEquals("3", placeholders.resolve(null, "balance_size", true));
+        // size — только игроки в топе: Zero с нулями не считается
+        assertEquals("2", placeholders.resolve(null, "balance_size", true));
+        assertEquals("1", placeholders.resolve(null, "kills_size", true));
+        assertEquals("1", placeholders.resolve(null, "playtime_count", true));
     }
 
     @Test
@@ -73,36 +98,134 @@ class TopPlaceholdersTest {
 
     @Test
     void viewerPlaceIsCachedAndRefreshed() {
-        assertEquals("2", placeholders.resolve(players.second, "balance_place", true));
-        assertEquals("$20.0", placeholders.resolve(players.second, "balance_value", true));
-        assertEquals("-", placeholders.resolve(players.outsider, "balance_place", true));
+        assertEquals("2", placeholders.resolve(second, "balance_place", true));
+        assertEquals("$20.0", placeholders.resolve(second, "balance_value", true));
+        assertEquals("-", placeholders.resolve(outsider, "balance_place", true));
         assertEquals("-", placeholders.resolve(null, "balance_place", true));
 
         // Значение поменялось, но кэш ещё жив
-        manager.setBalance(manager.get(players.second), 5000);
-        assertEquals("2", placeholders.resolve(players.second, "balance_place", true));
+        manager.setBalance(manager.get(second), 5000);
+        assertEquals("2", placeholders.resolve(second, "balance_place", true));
         // TTL истёк → пересчёт
         now += 2500L;
-        assertEquals("1", placeholders.resolve(players.second, "balance_place", true));
+        assertEquals("1", placeholders.resolve(second, "balance_place", true));
+        assertEquals("$5000.0", placeholders.resolve(second, "balance_value", true));
+        assertEquals("5000", placeholders.resolve(second, "balance_raw", true));
     }
 
     @Test
-    void asyncCallsNeverTouchRankingAndSeeRefreshedState() {
-        // До первого обновления из главного потока асинхронный вызов видит пустой срез
+    void asyncCallsReadOnlyPublishedStateAndNeverFormat() {
+        formatAllowed = false;
+        // До первой публикации из главного потока асинхронный вызов видит пустое состояние
         assertEquals("---", placeholders.resolve(null, "balance_name_1", false));
-        assertEquals("-", placeholders.resolve(players.first, "balance_place", false));
-        // Главный поток опубликовал состояние
+        assertEquals("0", placeholders.resolve(null, "balance_value_1", false));
+        assertEquals("-", placeholders.resolve(first, "balance_place", false));
+        assertEquals("0", placeholders.resolve(null, "balance_size", false));
+        assertEquals("Топ balance", placeholders.resolve(null, "balance_title", false));
+
+        // Главный поток опубликовал состояние (форматирование — только здесь)
+        formatAllowed = true;
         placeholders.refresh(now);
+        formatAllowed = false;
+
         assertEquals("Alpha", placeholders.resolve(null, "balance_name_1", false));
-        assertEquals("1", placeholders.resolve(players.first, "balance_place", false));
+        assertEquals("$1500.5", placeholders.resolve(null, "balance_value_1", false));
+        assertEquals("1. Alpha - $1500.5", placeholders.resolve(null, "balance_line_1", false));
+        assertEquals("§690м", placeholders.resolve(null, "playtime_value_1", false));
+        assertEquals("2", placeholders.resolve(null, "balance_size", false));
+        // Место игрока из опубликованного среза — ещё до его персонального пересчёта
+        assertEquals("1", placeholders.resolve(first, "balance_place", false));
+        assertEquals("$1500.5", placeholders.resolve(first, "balance_value", false));
+        assertEquals("1500.5", placeholders.resolve(first, "balance_raw", false));
+        assertEquals("-", placeholders.resolve(outsider, "balance_place", false));
     }
 
     @Test
-    void snapshotCacheFollowsTopVersion() {
+    void asyncViewerSurvivesLongPollingIntervals() {
+        create(1); // в опубликованном срезе только первое место — Bravo за его пределами
+        placeholders.refresh(now);
+        formatAllowed = false;
+        assertEquals("-", placeholders.resolve(second, "balance_place", false)); // ещё не посчитан
+
+        // Потребитель опрашивает раз в 10 секунд — запись не должна вытесняться
+        for (int round = 0; round < 5; round++) {
+            formatAllowed = true;
+            tickFor(10_000L);
+            formatAllowed = false;
+            assertEquals("2", placeholders.resolve(second, "balance_place", false));
+            assertEquals("$20.0", placeholders.resolve(second, "balance_value", false));
+            assertEquals("20", placeholders.resolve(second, "balance_raw", false));
+        }
+
+        // Значение меняется — асинхронный читатель видит новое после публикации
+        manager.setBalance(manager.get(second), 7000);
+        formatAllowed = true;
+        tickFor(2_000L);
+        formatAllowed = false;
+        assertEquals("1", placeholders.resolve(second, "balance_place", false));
+        assertEquals("$7000.0", placeholders.resolve(second, "balance_value", false));
+
+        // Долгий простой офлайн-игрока: запись вытеснена, но он в срезе — ответ из среза
+        formatAllowed = true;
+        now += 15 * 60_000L;
+        placeholders.refresh(now);
+        formatAllowed = false;
+        assertEquals("1", placeholders.resolve(second, "balance_place", false));
+        assertEquals("-", placeholders.resolve(first, "balance_place", false)); // вне среза глубины 1
+        // Игрок онлайн → его место считается при каждом refresh без запросов
+        online.add(first);
+        formatAllowed = true;
+        placeholders.refresh(now + 2000L);
+        formatAllowed = false;
+        assertEquals("2", placeholders.resolve(first, "balance_place", false));
+    }
+
+    @Test
+    void onlinePlayersArePrecomputedForOneOffAsyncRequests() {
+        create(1);
+        online.add(second);
+        placeholders.refresh(now);
+        // Пока места этого типа никто не спрашивал, онлайн-игроки не обсчитываются (нет затрат зря)
+        assertEquals("Alpha", placeholders.resolve(null, "balance_name_1", false));
+        // Первый запрос места включает пересчёт онлайн-игроков в refresh
+        assertEquals("1", placeholders.resolve(first, "balance_place", false));
+        tickFor(2000L);
+        formatAllowed = false;
+        // Разовый запрос для игрока, которого раньше никто не запрашивал (чат, join-сообщение)
+        assertEquals("2", placeholders.resolve(second, "balance_place", false));
+        assertEquals("$20.0", placeholders.resolve(second, "balance_value", false));
+        // Другие типы не затронуты: kills у Bravo нет → не в топе
+        assertEquals("-", placeholders.resolve(second, "kills_place", false));
+    }
+
+    @Test
+    void snapshotIsRepublishedNotMoreOftenThanCacheSeconds() {
         assertEquals("Alpha", placeholders.resolve(null, "balance_name_1", true));
-        manager.setBalance(manager.get(players.second), 1_000_000);
+        int calls = formatCalls;
+        manager.setBalance(manager.get(second), 1_000_000);
+        // Срез моложе cache-seconds — не пересобирается даже в главном потоке
+        assertEquals("Alpha", placeholders.resolve(null, "balance_name_1", true));
+        assertEquals(calls, formatCalls);
+        now += 2000L;
         assertEquals("Bravo", placeholders.resolve(null, "balance_name_1", true));
         assertEquals("1000000", placeholders.resolve(null, "balance_raw_1", true));
+        assertTrue(formatCalls > calls);
+        // Версия не менялась → повторный вызов ничего не форматирует
+        calls = formatCalls;
+        now += 2000L;
+        assertEquals("Bravo", placeholders.resolve(null, "balance_name_1", true));
+        assertEquals(calls, formatCalls);
+    }
+
+    @Test
+    void reloadRepublishesWithNewTemplates() {
+        placeholders.refresh(now);
+        placeholders.reload(new TopPlaceholders.Options("нет", "нет", "вне", 2000L));
+        placeholders.refresh(now);
+        formatAllowed = false;
+        assertEquals("нет", placeholders.resolve(null, "balance_name_5", false));
+        assertEquals("вне", placeholders.resolve(outsider, "balance_place", false));
+        assertEquals("Alpha", placeholders.resolve(null, "balance_name_1", false));
     }
 
     @Test

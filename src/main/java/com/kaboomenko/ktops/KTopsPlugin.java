@@ -33,7 +33,9 @@ import org.bukkit.scheduler.BukkitTask;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
 
 public final class KTopsPlugin extends JavaPlugin {
 
@@ -114,8 +116,10 @@ public final class KTopsPlugin extends JavaPlugin {
         displayRegistry.load();
         displayRegistry.updateDepth();
         displayRegistry.spawnAll();
-        topPlaceholders = new TopPlaceholders(topManager, formatter::format, messages::title,
-                () -> messages.raw("top.line"), settings.placeholderOptions());
+        // Лямбды читают поля при каждом вызове: после /ktops reload messages заменяется новым объектом
+        topPlaceholders = new TopPlaceholders(topManager, (type, value) -> formatter.format(type, value),
+                type -> messages.title(type), () -> messages.raw("top.line"), this::onlineUuids,
+                settings.placeholderOptions());
         PlaceholderApiHook.register(this);
         startTasks();
         getSLF4JLogger().info("kTops включён");
@@ -180,9 +184,22 @@ public final class KTopsPlugin extends JavaPlugin {
         displayRegistry.spawnAll();
         displayUpdater.reset();
         topPlaceholders.reload(settings.placeholderOptions());
-        PlaceholderApiHook.register(this);
+        long now = System.currentTimeMillis();
+        topPlaceholders.refresh(now); // сразу опубликовать новое состояние, не дожидаясь тика
+        nextPlaceholderRefresh = now + settings.placeholdersCacheSeconds * 1000L;
+        PlaceholderApiHook.register(this); // снимет регистрацию, если placeholders.enabled выключили
         stopTasks();
         startTasks();
+    }
+
+    /** UUID онлайн-игроков для пересчёта их мест в плейсхолдерах. */
+    private Collection<UUID> onlineUuids() {
+        Collection<? extends Player> players = getServer().getOnlinePlayers();
+        List<UUID> out = new ArrayList<>(players.size());
+        for (Player player : players) {
+            out.add(player.getUniqueId());
+        }
+        return out;
     }
 
     private void logSettingsWarnings() {

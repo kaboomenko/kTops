@@ -16,8 +16,16 @@ import java.util.TreeSet;
  */
 public final class Ranking {
 
+    /** Обход записей по порядку мест; вернуть false, чтобы остановиться. */
+    @FunctionalInterface
+    public interface Visitor {
+        boolean visit(PlayerRecord record, int place);
+    }
+
     private final TopType type;
     private final TreeSet<PlayerRecord> set;
+    /** Сколько записей в set имеют значение > 0 (видимы при hideZero). */
+    private int positive;
     private long version = 1L;
     private int depth;
     private boolean hideZero;
@@ -36,7 +44,12 @@ public final class Ranking {
     }
 
     public TopType type() { return type; }
-    public int size() { return set.size(); }
+
+    /** Игроков в топе: при hideZero — только с положительным значением (как в снапшоте и placeOf). */
+    public int size() { return hideZero ? positive : set.size(); }
+
+    /** Все учтённые записи, включая нулевые. */
+    public int totalSize() { return set.size(); }
     public long version() { return version; }
     public int depth() { return depth; }
 
@@ -67,13 +80,21 @@ public final class Ranking {
 
     public void add(PlayerRecord r) {
         if (set.add(r)) {
-            touch(type.value(r));
+            double value = type.value(r);
+            if (value > 0) {
+                positive++;
+            }
+            touch(value);
         }
     }
 
     public void remove(PlayerRecord r) {
         if (set.remove(r)) {
-            touch(type.value(r));
+            double value = type.value(r);
+            if (value > 0) {
+                positive--;
+            }
+            touch(value);
         }
     }
 
@@ -87,6 +108,12 @@ public final class Ranking {
         type.apply(r, newValue);
         if (tracked) {
             set.add(r);
+            if (old > 0) {
+                positive--;
+            }
+            if (newValue > 0) {
+                positive++;
+            }
             touch(old);
             touch(newValue);
         }
@@ -126,6 +153,22 @@ public final class Ranking {
         }
         snapshot = new Snapshot(type, version, List.copyOf(entries));
         return snapshot;
+    }
+
+    /**
+     * Обойти все видимые записи по порядку мест (при hideZero нули пропускаются — как в снапшоте
+     * и {@link #placeOf}). Один проход O(n) вместо n вызовов placeOf.
+     */
+    public void forEachVisible(Visitor visitor) {
+        int place = 0;
+        for (PlayerRecord r : set) {
+            if (hideZero && type.value(r) <= 0) {
+                break;
+            }
+            if (!visitor.visit(r, ++place)) {
+                break;
+            }
+        }
     }
 
     /** Место записи (1 = первое) или -1, если её нет в топе. O(n) сравнений, только по запросу. */
