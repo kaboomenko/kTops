@@ -327,8 +327,8 @@ public final class DecorCache {
             Decor decor;
             try {
                 decor = Decor.of(meta.prefix(), meta.suffix(), stamp);
-            } catch (RuntimeException e) {
-                // чужой префикс, который не разобрался, — показываем текстом, а не роняем тик
+            } catch (RuntimeException | StackOverflowError e) {
+                // чужой префикс, который не разобрался (или патологически длинный), — текстом, а не роняем тик
                 decor = Decor.plain(meta.prefix(), meta.suffix(), stamp);
                 warn.accept("Не удалось разобрать префикс/суффикс «" + meta.prefix() + "» / «"
                         + meta.suffix() + "»: " + e.getMessage());

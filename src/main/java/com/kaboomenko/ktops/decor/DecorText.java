@@ -2,9 +2,13 @@ package com.kaboomenko.ktops.decor;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.Style;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.Tag;
+import net.kyori.adventure.text.minimessage.tag.resolver.ArgumentQueue;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -12,6 +16,7 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Текст ранга/титула: разбор префиксов LuckPerms в любом формате (MiniMessage от kDesign,
@@ -24,6 +29,24 @@ public final class DecorText {
     private static final String[] DECOR_TAGS = {"<rank", "<title", "<display"};
     private static final MiniMessage MINI = MiniMessage.miniMessage();
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacySection();
+    /**
+     * Теги из legacy-кодов под своими именами: {@code </bold>} пользователя закрывает его
+     * {@code <bold>}, а не тег из {@code &l}. Во входе такие теги не узнаются (isTag — на голом MINI).
+     */
+    private static final TagResolver LEGACY_TAGS = TagResolver.resolver(
+            TagResolver.resolver("kl_c", (args, ctx) -> {
+                String v = args.popOr("kl_c: нет цвета").value();
+                TextColor color = v.startsWith("#") ? TextColor.fromHexString(v) : NamedTextColor.NAMES.value(v);
+                if (color == null) {
+                    throw ctx.newException("kl_c: неизвестный цвет " + v, args);
+                }
+                return Tag.styling(color);
+            }),
+            TagResolver.resolver("kl_d", (args, ctx) -> Tag.styling(deco(args, ctx).withState(true))),
+            TagResolver.resolver("kl_n", (args, ctx) -> Tag.styling(deco(args, ctx).withState(false))));
+    /** Метка тега из legacy-кода в {@link #copyTag} (имя пользователя её содержать не может). */
+    private static final String GEN = "\u0000";
+    private static final Set<String> SELF_CLOSING = Set.of("newline", "br");
 
     private DecorText() {
     }
@@ -56,7 +79,20 @@ public final class DecorText {
         if (raw == null || raw.isEmpty()) {
             return Component.empty();
         }
-        return MINI.deserialize(legacyToMini(raw));
+        if (raw.indexOf('&') < 0 && raw.indexOf('§') < 0) {
+            return MINI.deserialize(raw);
+        }
+        return MINI.deserialize(legacyToMini(raw), LEGACY_TAGS);
+    }
+
+    private static TextDecoration deco(ArgumentQueue args,
+                                       net.kyori.adventure.text.minimessage.Context ctx) {
+        String v = args.popOr("kl_d: нет декорации").value();
+        TextDecoration d = TextDecoration.NAMES.value(v);
+        if (d == null) {
+            throw ctx.newException("kl_d: неизвестная декорация " + v, args);
+        }
+        return d;
     }
 
     /** Компонент → строка с §-кодами (на сервере Paper — с hex-цветами). */
@@ -78,10 +114,13 @@ public final class DecorText {
      *   <li>Строка без тегов (чистый legacy): цвет и {@code &r} сбрасывают всё через {@code <reset>},
      *       как в legacy.</li>
      *   <li>Смешанная строка (обёртки kDesign вокруг {@code &c}): цвет и {@code &r} гасят только
-     *       декорации, поставленные legacy-кодами, отрицанием {@code <!bold>}. Закрывающих тегов
-     *       мы не пишем никогда, поэтому «висящих» {@code </bold>} в тексте быть не может, а
-     *       обёртки kDesign продолжают действовать.</li>
+     *       декорации, поставленные legacy-кодами, отрицанием. Сами не закрываем ничего, поэтому
+     *       «висящих» {@code </bold>} в тексте быть не может, а обёртки kDesign продолжают действовать.</li>
      * </ul>
+     * Теги из кодов получают свои имена ({@code kl_c}, {@code kl_d}, {@code kl_n}), чтобы
+     * {@code </bold>} пользователя закрывал его {@code <bold>}, а не тег из {@code &l}. Непарный
+     * {@code </bold>} после {@code &l} закрывает тег из кода (см. {@code copyTag}). Одиночный обратный слеш
+     * удваивается, чтобы не экранировать наш тег; кавычки в тегах — по правилу MiniMessage.
      */
     static String legacyToMini(String raw) {
         if (raw.indexOf('&') < 0 && raw.indexOf('§') < 0) {
@@ -91,6 +130,7 @@ public final class DecorText {
         boolean mixed = !tags.isEmpty();
         StringBuilder out = new StringBuilder(raw.length() + 16);
         StringBuilder active = new StringBuilder(); // legacy-декорации (k l m n o), которые надо гасить
+        List<String> open = new ArrayList<>();      // открытые теги: пользователя и (с GEN) из кодов
         int n = raw.length();
         int t = 0;
         int i = 0;
@@ -98,15 +138,20 @@ public final class DecorText {
             int nextTag = t < tags.size() ? tags.get(t)[0] : n;
             if (i == nextTag) {
                 int end = tags.get(t)[1];
-                out.append(sectionToAmpersand(raw.substring(i, end)));
+                out.append(copyTag(sectionToAmpersand(raw.substring(i, end)), open));
                 i = end;
                 t++;
                 continue;
             }
             char c = raw.charAt(i);
-            if (c == '\\' && i + 1 < nextTag && raw.charAt(i + 1) == '<') {
-                out.append("\\<"); // уже экранированный '<'
-                i += 2;
+            if (c == '\\') {
+                if (i + 1 < nextTag && (raw.charAt(i + 1) == '<' || raw.charAt(i + 1) == '\\')) {
+                    out.append(c).append(raw.charAt(i + 1)); // уже экранированные '<' и '\\'
+                    i += 2;
+                } else {
+                    out.append("\\\\"); // одиночный '\\' — текст, он не должен экранировать наш тег
+                    i++;
+                }
                 continue;
             }
             if (c == '<') {
@@ -134,13 +179,16 @@ public final class DecorText {
                 }
                 if (color != null) {
                     reset(out, active, mixed);
-                    out.append('<').append(color).append('>');
+                    color = color.toLowerCase(Locale.ROOT);
+                    out.append("<kl_c:").append(color).append('>');
+                    open.add(GEN + color);
                     i += skip;
                     continue;
                 }
                 String decoration = decoration(code);
                 if (decoration != null) {
-                    out.append('<').append(decoration).append('>');
+                    out.append("<kl_d:").append(decoration).append('>');
+                    open.add(GEN + decoration);
                     if (active.indexOf(String.valueOf(code)) < 0) {
                         active.append(code);
                     }
@@ -165,10 +213,57 @@ public final class DecorText {
             out.append("<reset>");
         } else {
             for (int k = 0; k < active.length(); k++) {
-                out.append("<!").append(decoration(active.charAt(k))).append('>');
+                out.append("<kl_n:").append(decoration(active.charAt(k))).append('>');
             }
         }
         active.setLength(0);
+    }
+
+    /**
+     * Настоящий тег пользователя. Закрывающий тег закрывает одноимённый тег пользователя; если
+     * такого нет, но открыт тег из legacy-кода с этим именем ({@code &lA</bold>}), — закрывает его,
+     * как раньше, вместо «висящего» {@code </bold>} в тексте.
+     */
+    private static String copyTag(String tag, List<String> open) {
+        if (tag.startsWith("</")) {
+            String name = tagName(tag, 2);
+            int at = open.lastIndexOf(name);
+            if (at >= 0) {
+                open.subList(at, open.size()).clear();
+                return tag;
+            }
+            at = open.lastIndexOf(GEN + name);
+            if (at >= 0 && onlyGenerated(open, at + 1)) { // не закрываем заодно чужие обёртки
+                open.subList(at, open.size()).clear();
+                return (name.startsWith("#") || NamedTextColor.NAMES.value(name) != null ? "</kl_c:" : "</kl_d:")
+                        + name + ">";
+            }
+            return tag; // непарный — MiniMessage покажет его так же, как без кодов
+        }
+        String name = tagName(tag, 1);
+        if (name.equals("reset")) {
+            open.clear();
+        } else if (!tag.endsWith("/>") && !SELF_CLOSING.contains(name)) {
+            open.add(name);
+        }
+        return tag;
+    }
+
+    private static boolean onlyGenerated(List<String> open, int from) {
+        for (int k = from; k < open.size(); k++) {
+            if (!open.get(k).startsWith(GEN)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String tagName(String tag, int from) {
+        int k = from;
+        while (k < tag.length() && ":>/".indexOf(tag.charAt(k)) < 0) {
+            k++;
+        }
+        return tag.substring(from, k).toLowerCase(Locale.ROOT);
     }
 
     private static String decoration(char code) {
@@ -192,7 +287,7 @@ public final class DecorText {
         int i = 0;
         while (i < n) {
             char c = raw.charAt(i);
-            if (c == '\\' && i + 1 < n && raw.charAt(i + 1) == '<') {
+            if (c == '\\' && i + 1 < n && (raw.charAt(i + 1) == '<' || raw.charAt(i + 1) == '\\')) {
                 i += 2;
                 continue;
             }
@@ -210,8 +305,8 @@ public final class DecorText {
                     } else if (ch == quote) {
                         quote = 0;
                     }
-                } else if (ch == '\'' || ch == '"') {
-                    quote = ch;
+                } else if ((ch == '\'' || ch == '"') && raw.indexOf(ch, k + 1) >= 0) {
+                    quote = ch; // как MiniMessage: кавычка без пары дальше — обычный символ
                 } else if (ch == '>') {
                     end = k + 1;
                     break;
