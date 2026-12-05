@@ -129,9 +129,19 @@ public final class DecorCache {
         this.source = source;
     }
 
-    /** Обновить настройки без смены источника (после /ktops reload). */
+    /** Обновить настройки без смены источника (после /ktops reload). Главный поток. */
     public void options(Options options) {
+        long oldRefresh = this.options.refreshMillis();
         this.options = options;
+        if (options.refreshMillis() < oldRefresh) {
+            // Срок обновления мог быть сдвинут вперёд разбросом от старого интервала — подтянуть
+            long now = clock.getAsLong();
+            for (Entry entry : entries.values()) {
+                if (entry.loadedAt != 0L && !entry.loading) {
+                    entry.loadedAt = Math.max(1L, Math.min(entry.loadedAt, now + jitter(options.refreshMillis())));
+                }
+            }
+        }
     }
 
     public boolean active() {
@@ -330,9 +340,11 @@ public final class DecorCache {
         // Небольшой разброс, чтобы перечитывания не шли одной пачкой каждые refresh-minutes.
         // Только вперёд: иначе разово запрошенный игрок устаревал бы раньше, чем закроется окно
         // «недавно запрошен», и грузился бы из базы ещё раз впустую.
-        long refresh = options.refreshMillis();
-        long jitter = refresh >= 20 ? ThreadLocalRandom.current().nextLong(refresh / 10 + 1) : 0L;
-        entry.loadedAt = Math.max(1L, now + jitter);
+        entry.loadedAt = Math.max(1L, now + jitter(options.refreshMillis()));
+    }
+
+    private static long jitter(long refresh) {
+        return refresh >= 20 ? ThreadLocalRandom.current().nextLong(refresh / 10 + 1) : 0L;
     }
 
     /** Загрузка не удалась: старые данные остаются, повтор — через {@link #RETRY_MILLIS}. */

@@ -3,6 +3,7 @@ package com.kaboomenko.ktops.decor;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.Style;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
@@ -22,23 +23,24 @@ class DecorTextTest {
         return PlainTextComponentSerializer.plainText().serialize(c);
     }
 
-    /** Все текстовые куски с итоговым стилем (с учётом наследования). */
+    /** Все текстовые куски с итоговым стилем (с учётом наследования от родителей). */
     private static List<TextComponent> leaves(Component c) {
         List<TextComponent> out = new ArrayList<>();
-        collect(c, out);
+        collect(c, Style.empty(), out);
         return out;
     }
 
-    private static void collect(Component c, List<TextComponent> out) {
+    private static void collect(Component c, Style parent, List<TextComponent> out) {
+        Style style = c.style().merge(parent, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
         if (c instanceof TextComponent t && !t.content().isEmpty()) {
-            out.add(t);
+            out.add(Component.text(t.content(), style));
         }
         for (Component child : c.children()) {
-            collect(child, out);
+            collect(child, style, out);
         }
     }
 
-    /** Цвет и жирность каждого видимого символа. */
+    /** Цвет и жирность каждого видимого куска (с унаследованным стилем). */
     private static String styled(Component c) {
         StringBuilder sb = new StringBuilder();
         for (TextComponent t : leaves(c)) {
@@ -222,5 +224,51 @@ class DecorTextTest {
                 .append(Component.translatable("x.y").append(Component.text("   B   ")))
                 .append(Component.text("   ")).build();
         assertEquals("A x.y B", plain(DecorText.collapse(c)));
+    }
+
+    private static TextComponent leaf(Component c, String content) {
+        return leaves(c).stream().filter(t -> t.content().equals(content)).findFirst().orElseThrow();
+    }
+
+    @Test
+    void tagOpenedAfterCodeWins() {
+        // kDesign: ранг "&8[&#FF0000Admin&8]" приходит в LuckPerms как "&8[<#FF0000>Admin&8]"
+        Component admin = DecorText.parse("&8[<#FF0000>Admin&8]");
+        assertEquals(TextColor.color(0xFF0000), leaf(admin, "Admin").color());
+        assertEquals(NamedTextColor.DARK_GRAY, leaf(admin, "[").color());
+        assertEquals(NamedTextColor.DARK_GRAY, leaf(admin, "]").color());
+        // градиент после legacy-цвета сохраняется
+        Component grad = DecorText.parse("&7[<gradient:#FF0000:#FF7070>Admin</gradient>&7]");
+        assertEquals(TextColor.color(0xFF0000), leaves(grad).stream()
+                .filter(t -> t.content().equals("A")).findFirst().orElseThrow().color());
+        assertEquals(TextColor.color(0x00FF00), leaf(DecorText.parse("&c<#00FF00>Green"), "Green").color());
+        assertFalse(leaf(DecorText.parse("&l<!bold>X"), "X").decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE);
+        // код внутри тега по-прежнему перекрашивает текст после себя
+        assertEquals(NamedTextColor.RED, leaf(DecorText.parse("<gold>&cX"), "X").color());
+    }
+
+    @Test
+    void codesDoNotShiftGradients() {
+        Component c = DecorText.parse("<gradient:#FF0000:#FF7070>&lЛегенда</gradient>");
+        TextComponent first = leaves(c).get(0);
+        assertEquals("Л", first.content());
+        assertEquals(TextColor.color(0xFF0000), first.color());
+        assertEquals(TextDecoration.State.TRUE, first.decoration(TextDecoration.BOLD));
+        assertEquals("Легенда", plain(c));
+    }
+
+    @Test
+    void tagArgumentsAndPrivateUseGlyphsSurvive() {
+        // '§' в аргументах тегов не роняет разбор и не превращается в служебные символы
+        Component click = DecorText.parse("<click:run_command:'/msg §cBob'>X</click>");
+        assertEquals("X", plain(click));
+        String value = leaves(click).get(0).clickEvent().value();
+        assertEquals("/msg &cBob", value);
+        assertEquals("X", plain(DecorText.parse("<hover:show_text:'§aHi'>X</hover>")));
+        // иконка ресурспака из области частного использования рядом с кодом
+        Component glyph = DecorText.parse("\uE7A7a &cAdmin");
+        assertEquals("\uE7A7a Admin", plain(glyph));
+        assertEquals(NamedTextColor.RED, leaf(glyph, "Admin").color());
+        assertEquals("\uE7A7a", plain(DecorText.parse("\uE7A7a§c")));
     }
 }

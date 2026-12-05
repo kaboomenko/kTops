@@ -301,4 +301,27 @@ class DecorCacheTest {
             assertEquals(1, source.loads.size(), "лишняя загрузка из базы");
         }
     }
+
+    @Test
+    void loweringRefreshOnReloadAppliesPromptly() {
+        for (int run = 0; run < 20; run++) {
+            setUp();
+            cache.configure(source, new DecorCache.Options(1440 * 60_000L, 2, 8, 50_000_000L));
+            UUID a = UUID.randomUUID();
+            source.storage.put(a, new DecorCache.Meta("a", ""));
+            shown.clear();
+            shown.add(a);
+            inTop.add(a);
+            cache.get(a);
+            tick();
+            source.complete(a);
+            tick();
+            cache.options(new DecorCache.Options(60_000L, 2, 8, 50_000_000L)); // /ktops reload: 1 минута
+            for (int s = 0; s < 3 * 60; s++) {
+                now += 1_000L;
+                tick();
+            }
+            assertTrue(source.loads.size() >= 2, "перечитывание должно начаться по новому интервалу");
+        }
+    }
 }
