@@ -4,6 +4,8 @@ import com.kaboomenko.ktops.KTopsPlugin;
 import com.kaboomenko.ktops.config.Messages;
 import com.kaboomenko.ktops.config.Settings;
 import com.kaboomenko.ktops.data.PlayerRecord;
+import com.kaboomenko.ktops.decor.Decor;
+import com.kaboomenko.ktops.decor.DecorText;
 import com.kaboomenko.ktops.top.Snapshot;
 import com.kaboomenko.ktops.top.TopEntry;
 import com.kaboomenko.ktops.top.TopType;
@@ -28,6 +30,7 @@ public final class TopCommand implements TabExecutor {
     private final TopType type;
     private final Map<Integer, Component> pageCache = new HashMap<>();
     private long cachedVersion = -1L;
+    private long cachedDecorVersion = -1L;
 
     public TopCommand(KTopsPlugin plugin, TopType type) {
         this.plugin = plugin;
@@ -64,9 +67,11 @@ public final class TopCommand implements TabExecutor {
                     Placeholder.unparsed("pages", Integer.toString(pages)));
             return true;
         }
-        if (snapshot.version() != cachedVersion) {
+        long decorVersion = DecorText.uses(messages.raw("top.line")) ? plugin.decor().version() : 0L;
+        if (snapshot.version() != cachedVersion || decorVersion != cachedDecorVersion) {
             pageCache.clear();
             cachedVersion = snapshot.version();
+            cachedDecorVersion = decorVersion;
         }
         int finalPage = page;
         Component body = pageCache.computeIfAbsent(page, p -> buildPage(snapshot, finalPage, pages, settings, messages));
@@ -102,11 +107,14 @@ public final class TopCommand implements TabExecutor {
                 Placeholder.unparsed("pages", Integer.toString(pages))));
         int start = (page - 1) * settings.pageSize;
         int end = Math.min(snapshot.size(), Math.min(start + settings.pageSize, settings.commandDepth()));
+        // Ранг/титул офлайн-игроков, которых ещё нет в кэше, догрузятся к следующему вызову
+        boolean useDecor = DecorText.uses(messages.raw("top.line"));
         for (int i = start; i < end; i++) {
             TopEntry entry = snapshot.entries().get(i);
+            Decor decor = useDecor ? plugin.decor().get(entry.uuid()) : Decor.EMPTY;
             lines.add(messages.get("top.line", top,
                     Placeholder.unparsed("place", Integer.toString(entry.place())),
-                    Placeholder.unparsed("player", entry.name()),
+                    DecorText.resolver(decor, entry.name(), settings.decorDisplayFormat),
                     Placeholder.parsed("value", plugin.formatter().format(type, entry.value()))));
         }
         if (page < pages) {

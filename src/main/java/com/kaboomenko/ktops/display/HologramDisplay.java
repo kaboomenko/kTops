@@ -2,6 +2,9 @@ package com.kaboomenko.ktops.display;
 
 import com.kaboomenko.ktops.KTopsPlugin;
 import com.kaboomenko.ktops.config.Settings;
+import com.kaboomenko.ktops.decor.Decor;
+import com.kaboomenko.ktops.decor.DecorCache;
+import com.kaboomenko.ktops.decor.DecorText;
 import com.kaboomenko.ktops.top.Snapshot;
 import com.kaboomenko.ktops.top.TopEntry;
 import com.kaboomenko.ktops.top.TopType;
@@ -97,9 +100,12 @@ public final class HologramDisplay extends AbstractDisplay {
             return;
         }
         ValueFormatter formatter = plugin.formatter();
+        DecorCache decorCache = plugin.decor();
+        boolean useDecor = plugin.settings().decorInDisplays && decorCache.active();
         int count = to - from + 1;
         String[] names = new String[count];
         String[] values = new String[count];
+        Decor[] decors = new Decor[count];
         StringBuilder signature = new StringBuilder(count * 24);
         for (int i = 0; i < count; i++) {
             TopEntry entry = snapshot.entry(from + i);
@@ -108,7 +114,9 @@ public final class HologramDisplay extends AbstractDisplay {
             } else {
                 names[i] = entry.name();
                 values[i] = formatter.format(type, entry.value());
-                signature.append(entry.name()).append('\u0000').append(values[i]);
+                decors[i] = useDecor ? decorCache.get(entry.uuid()) : Decor.EMPTY;
+                signature.append(entry.name()).append('\u0000').append(values[i])
+                        .append('\u0000').append(decors[i].stamp());
             }
             signature.append('\n');
         }
@@ -117,10 +125,11 @@ public final class HologramDisplay extends AbstractDisplay {
             return;
         }
         lastSignature = sig;
-        entity.text(build(names, values));
+        entity.text(build(names, values, decors));
     }
 
-    private Component build(String[] names, String[] values) {
+    private Component build(String[] names, String[] values, Decor[] decors) {
+        String displayFormat = plugin.settings().decorDisplayFormat;
         Settings.TextFormat format = plugin.settings().hologramFormat(type, from == to);
         MiniMessage mm = plugin.messages().mini();
         TagResolver top = Placeholder.component("top", plugin.messages().title(type));
@@ -134,7 +143,7 @@ public final class HologramDisplay extends AbstractDisplay {
                 lines.add(mm.deserialize(format.emptyLine(), top, place));
             } else {
                 lines.add(mm.deserialize(format.line(), top, place,
-                        Placeholder.unparsed("player", names[i]),
+                        DecorText.resolver(decors[i], names[i], displayFormat),
                         Placeholder.parsed("value", values[i])));
             }
         }

@@ -6,7 +6,7 @@
 
     <groupId>com.kaboomenko</groupId>
     <artifactId>ktops</artifactId>
-    <version>1.1.0</version>
+    <version>1.2.0</version>
     <packaging>jar</packaging>
 
     <name>kTops</name>
@@ -19,6 +19,7 @@
         <paper.version>1.21.4-R0.1-SNAPSHOT</paper.version>
         <vault.version>1.7.1</vault.version>
         <placeholderapi.version>2.11.6</placeholderapi.version>
+        <luckperms.version>5.4</luckperms.version>
         <sqlite.version>3.53.4.0</sqlite.version>
         <junit.version>5.10.2</junit.version>
     </properties>
@@ -46,6 +47,13 @@
             <scope>provided</scope>
         </dependency>
         <!-- PlaceholderAPI (необязателен): расширение регистрируется только если плагин установлен -->
+        <!-- Ранги и титулы (префиксы/суффиксы, их ставит kDesign); Maven Central -->
+        <dependency>
+            <groupId>net.luckperms</groupId>
+            <artifactId>api</artifactId>
+            <version>${luckperms.version}</version>
+            <scope>provided</scope>
+        </dependency>
         <dependency>
             <groupId>me.clip</groupId>
             <artifactId>placeholderapi</artifactId>

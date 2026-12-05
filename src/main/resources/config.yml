@@ -73,19 +73,22 @@ display:
     # LEFT | CENTER | RIGHT
     alignment: CENTER
     formats:
-      # Голограмма на несколько мест (например 1-10). Плейсхолдеры: <top> <place> <player> <value>
+      # Голограмма на несколько мест (например 1-10). Плейсхолдеры:
+      #   <top> — название топа, <place> — место, <value> — значение,
+      #   <nickname> (он же <player>) — ник, <rank> — ранг, <title> — титул (из kDesign),
+      #   <display> — ранг, ник и титул одной строкой по шаблону kdesign.display-format
       default:
         header:
           - "<gold><bold><top></bold>"
         footer: []
-        line: "<yellow>#<place> <white><player> <dark_gray>» <aqua><value>"
+        line: "<yellow>#<place> <display> <dark_gray>» <aqua><value>"
         empty-line: "<yellow>#<place> <dark_gray>» <gray>пусто"
       # Голограмма на одно место
       single:
         header:
           - "<gold><bold><top></bold>"
         footer: []
-        line: "<yellow>#<place> <white><player><newline><aqua><value>"
+        line: "<yellow>#<place> <display><newline><aqua><value>"
         empty-line: "<yellow>#<place><newline><gray>пусто"
       # Переопределения для конкретного топа (ключи те же, что в default/single):
       # balance: { ... }
@@ -110,8 +113,9 @@ display:
       line-width: 200
       full-bright: true
       alignment: CENTER
+      # Плейсхолдеры те же, что у голограмм
       lines:
-        - "<yellow>#<place> <white><player>"
+        - "<yellow>#<place> <display>"
         - "<aqua><value>"
       empty-lines:
         - "<yellow>#<place> <gray>пусто"
@@ -134,9 +138,26 @@ import:
   # Лимит времени на тик для импорта (на игрока приходится несколько чтений с диска)
   max-millis-per-tick: 2.0
 
+# Ранг и титул игроков в топах — из kDesign.
+# kDesign записывает ранг (с расцветкой) в префикс LuckPerms, а титул — в суффикс, поэтому
+# kTops читает их через LuckPerms: и у онлайн-, и у офлайн-игроков. Без kDesign это обычные
+# префикс и суффикс LuckPerms; без LuckPerms ранг и титул пустые, <display> — просто ник.
+kdesign:
+  enabled: true
+  # «Всё в одну строку»: тег <display> в голограммах/стендах/командах и %ktops_<тип>_display_<место>%.
+  # Теги: <rank> <nickname> <title>. Пробелы у игрока без ранга или титула убираются сами.
+  # Не оборачивайте <title> в <gradient>: при kLocalization титул — токен, градиент его разобьёт.
+  display-format: "<rank> <white><nickname></white> <title>"
+  # Как часто перечитывать ранг/титул офлайн-игроков из LuckPerms (минуты).
+  # Изменения через kDesign/LuckPerms и у онлайн-игроков применяются сразу, по событию LuckPerms.
+  refresh-minutes: 10
+  # Сколько офлайн-игроков загружать из базы LuckPerms за тик (онлайн-игроки — без ограничения)
+  lookups-per-tick: 2
+
 placeholders:
   # Расширение PlaceholderAPI (идентификатор ktops), если PlaceholderAPI установлен.
-  # %ktops_<тип>_name_<место>% / value / raw / uuid / line, %ktops_<тип>_place% / value / raw / size / title
+  # %ktops_<тип>_name_<место>% / value / raw / uuid / line / rank / title / display,
+  # %ktops_<тип>_place% / value / raw / size / top (полный список — в README)
   enabled: true
   # Что показывать, если на месте никого нет
   empty-name: "---"

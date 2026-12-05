@@ -1,14 +1,18 @@
 package com.kaboomenko.ktops.top;
 
+import com.kaboomenko.ktops.decor.Decor;
 import net.kyori.adventure.text.Component;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,6 +24,10 @@ class TopPlaceholdersTest {
     private TopPlaceholders placeholders;
     private long now;
     private final Set<UUID> online = new HashSet<>();
+    /** Ранги/титулы «из LuckPerms» и кого о них спрашивали. */
+    private final Map<UUID, Decor> decors = new HashMap<>();
+    private final Set<UUID> decorRequested = new HashSet<>();
+    private String lineTemplate = "<place>. <player> - <value>";
     /** Форматтер (Vault/DecimalFormat) можно вызывать только из «главного потока» теста. */
     private boolean formatAllowed = true;
     private int formatCalls;
@@ -45,7 +53,12 @@ class TopPlaceholdersTest {
         now = 100_000L;
         placeholders = new TopPlaceholders(manager, this::format,
                 type -> Component.text("Топ " + type.id()),
-                () -> "<place>. <player> - <value>",
+                () -> lineTemplate,
+                uuid -> {
+                    decorRequested.add(uuid);
+                    return decors.getOrDefault(uuid, Decor.EMPTY);
+                },
+                () -> "<rank> <white><nickname></white> <title>",
                 () -> online, OPTIONS, () -> now);
     }
 
@@ -235,5 +248,77 @@ class TopPlaceholdersTest {
         assertEquals("100", TopPlaceholders.raw(TopType.BALANCE, 100.0));
         assertEquals("7", TopPlaceholders.raw(TopType.KILLS, 7));
         assertEquals("59", TopPlaceholders.raw(TopType.PLAYTIME, 59_999));
+    }
+
+    /** Убрать §-коды (в тестах нет Paper, hex-цвета огрубляются — сравниваем текст). */
+    private static String strip(String s) {
+        return s.replaceAll("§x(§[0-9a-fA-F]){6}", "").replaceAll("§[0-9a-fk-orA-FK-OR]", "");
+    }
+
+    @Test
+    void rankTitleNicknameAndDisplayByPlace() {
+        decors.put(first, Decor.of("&c[Admin] ", "<#00FF00>Герой", 1L));
+        assertEquals("[Admin]", strip(placeholders.resolve(null, "balance_rank_1", true)));
+        assertTrue(placeholders.resolve(null, "balance_rank_1", true).startsWith("§c"));
+        assertEquals("Герой", strip(placeholders.resolve(null, "balance_title_1", true)));
+        assertEquals("Alpha", placeholders.resolve(null, "balance_nickname_1", true));
+        assertEquals("[Admin] Alpha Герой", strip(placeholders.resolve(null, "balance_display_1", true)));
+        // У Bravo нет ни ранга, ни титула — без лишних пробелов
+        assertEquals("", placeholders.resolve(null, "balance_rank_2", true));
+        assertEquals("", placeholders.resolve(null, "balance_title_2", true));
+        assertEquals("Bravo", strip(placeholders.resolve(null, "balance_display_2", true)));
+        // Пустое место
+        assertEquals("", placeholders.resolve(null, "balance_rank_3", true));
+        assertEquals("---", placeholders.resolve(null, "balance_display_3", true));
+        // Название топа без номера места — как раньше, плюс алиас top
+        assertEquals("Топ balance", placeholders.resolve(null, "balance_title", true));
+        assertEquals("Топ balance", placeholders.resolve(null, "balance_top", true));
+        // Ранг/титул других мест не запрашивались — лишнего не грузим
+        assertTrue(decorRequested.contains(first));
+        assertTrue(decorRequested.contains(second));
+        assertFalse(decorRequested.contains(outsider));
+    }
+
+    @Test
+    void displayFollowsDecorUpdatesOnAsyncPath() {
+        placeholders.refresh(now);
+        formatAllowed = false;
+        assertEquals("Bravo", strip(placeholders.resolve(null, "balance_display_2", false)));
+        // LuckPerms догрузил ранг (kDesign) — строка пересчитывается без смены топа
+        decors.put(second, Decor.of("<#FFAA00>Феникс", "&e✦ Легенда", 7L));
+        assertEquals("Феникс Bravo ✦ Легенда", strip(placeholders.resolve(null, "balance_display_2", false)));
+        assertEquals("Феникс", strip(placeholders.resolve(null, "balance_rank_2", false)));
+        // Тот же stamp — из кэша (подменим данные, не меняя stamp: результат прежний)
+        decors.put(second, new Decor("", "", Component.text("X"), Component.empty(), "X", "", 7L));
+        assertEquals("Феникс Bravo ✦ Легенда", strip(placeholders.resolve(null, "balance_display_2", false)));
+    }
+
+    @Test
+    void lineTemplateSupportsDecorTags() {
+        lineTemplate = "<place>. <display> - <value>";
+        create(10);
+        decors.put(first, Decor.of("&c[Admin]", "", 3L));
+        assertEquals("1. [Admin] Alpha - $1500.5", strip(placeholders.resolve(null, "balance_line_1", true)));
+        decors.put(first, Decor.of("&c[Admin]", "&6Король", 4L));
+        assertEquals("1. [Admin] Alpha Король - $1500.5", strip(placeholders.resolve(null, "balance_line_1", true)));
+        // Шаблон без тегов ранга/титула — LuckPerms не трогаем
+        lineTemplate = "<place>. <player> - <value>";
+        create(10);
+        decorRequested.clear();
+        assertEquals("1. Alpha - $1500.5", placeholders.resolve(null, "balance_line_1", true));
+        assertTrue(decorRequested.isEmpty());
+    }
+
+    @Test
+    void newTopEntriesArePrefetchedUpToRequestedDepth() {
+        assertEquals("Bravo", strip(placeholders.resolve(null, "balance_display_2", true)));
+        UUID newcomer = UUID.randomUUID();
+        manager.setBalance(manager.getOrCreate(newcomer, "Charlie"), 1_000_000);
+        decorRequested.clear();
+        now += 2000L;
+        placeholders.refresh(now); // новый срез: места 1..2 подгружаются заранее
+        assertTrue(decorRequested.contains(newcomer));
+        assertTrue(decorRequested.contains(first));
+        assertFalse(decorRequested.contains(second)); // теперь третий — глубже запрошенного
     }
 }

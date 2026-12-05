@@ -15,6 +15,7 @@ public final class DisplayUpdater {
 
     private final KTopsPlugin plugin;
     private final long[] lastVersion = new long[TopType.all().length];
+    private long lastDecorVersion = -1L;
     private int healCounter;
 
     public DisplayUpdater(KTopsPlugin plugin) {
@@ -24,6 +25,7 @@ public final class DisplayUpdater {
 
     public void reset() {
         Arrays.fill(lastVersion, -1L);
+        lastDecorVersion = -1L;
     }
 
     public void tick() {
@@ -34,6 +36,11 @@ public final class DisplayUpdater {
             registry.healAll();
         }
         long now = System.currentTimeMillis();
+        // Подгрузился или изменился чей-то ранг/титул: перерисовать всё (каждый дисплей сам
+        // сравнит подпись и пересоздаст текст, только если это касается его мест).
+        long decorVersion = plugin.decor().version();
+        boolean decorChanged = decorVersion != lastDecorVersion;
+        lastDecorVersion = decorVersion;
         for (TopType type : TopType.all()) {
             List<AbstractDisplay> list = registry.byType(type);
             if (list.isEmpty()) {
@@ -46,7 +53,7 @@ public final class DisplayUpdater {
                 }
             }
             Snapshot snapshot = plugin.topManager().snapshot(type);
-            if (snapshot.version() == lastVersion[type.ordinal()]) {
+            if (snapshot.version() == lastVersion[type.ordinal()] && !decorChanged) {
                 continue;
             }
             lastVersion[type.ordinal()] = snapshot.version();

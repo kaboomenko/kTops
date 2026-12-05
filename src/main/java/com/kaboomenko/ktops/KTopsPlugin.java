@@ -13,12 +13,16 @@ import com.kaboomenko.ktops.config.Settings;
 import com.kaboomenko.ktops.data.PlayerRecord;
 import com.kaboomenko.ktops.data.RowSnapshot;
 import com.kaboomenko.ktops.data.SqliteStorage;
+import com.kaboomenko.ktops.decor.DecorCache;
 import com.kaboomenko.ktops.display.DisplayRegistry;
 import com.kaboomenko.ktops.display.DisplayUpdater;
 import com.kaboomenko.ktops.display.HeadCache;
 import com.kaboomenko.ktops.display.StandPresets;
+import com.kaboomenko.ktops.hook.LuckPermsHook;
 import com.kaboomenko.ktops.hook.PlaceholderApiHook;
 import com.kaboomenko.ktops.top.TopManager;
+import com.kaboomenko.ktops.top.Snapshot;
+import com.kaboomenko.ktops.top.TopEntry;
 import com.kaboomenko.ktops.top.TopPlaceholders;
 import com.kaboomenko.ktops.top.TopType;
 import com.kaboomenko.ktops.top.ValueFormatter;
@@ -34,7 +38,9 @@ import org.bukkit.scheduler.BukkitTask;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 public final class KTopsPlugin extends JavaPlugin {
@@ -55,6 +61,7 @@ public final class KTopsPlugin extends JavaPlugin {
     private StandPresets standPresets;
     private DisplayRegistry displayRegistry;
     private DisplayUpdater displayUpdater;
+    private final DecorCache decor = new DecorCache();
     private TopPlaceholders topPlaceholders;
     private long nextPlaceholderRefresh;
     private final List<BukkitTask> tasks = new ArrayList<>();
@@ -113,13 +120,14 @@ public final class KTopsPlugin extends JavaPlugin {
             playerListener.handleJoin(player);
         }
 
+        configureDecor();
         displayRegistry.load();
         displayRegistry.updateDepth();
         displayRegistry.spawnAll();
-        // Лямбды читают поля при каждом вызове: после /ktops reload messages заменяется новым объектом
+        // Лямбды читают поля при каждом вызове: после /ktops reload messages и settings заменяются
         topPlaceholders = new TopPlaceholders(topManager, (type, value) -> formatter.format(type, value),
-                type -> messages.title(type), () -> messages.raw("top.line"), this::onlineUuids,
-                settings.placeholderOptions());
+                type -> messages.title(type), () -> messages.raw("top.line"), decor::get,
+                () -> settings.decorDisplayFormat, this::onlineUuids, settings.placeholderOptions());
         PlaceholderApiHook.register(this);
         startTasks();
         getSLF4JLogger().info("kTops включён");
@@ -129,6 +137,7 @@ public final class KTopsPlugin extends JavaPlugin {
     public void onDisable() {
         stopTasks();
         PlaceholderApiHook.unregister();
+        decor.close();
         if (displayRegistry != null) {
             displayRegistry.despawnAll();
         }
@@ -177,6 +186,7 @@ public final class KTopsPlugin extends JavaPlugin {
         topManager.applySettings(settings.hideZeroValues, settings.excludedNames, settings.excludedUuids);
         headCache.clear();
         balanceCollector.hookEconomy();
+        configureDecor();
         // Перечитать displays.yml: сначала убрать сущности, иначе load() очистит реестр и они осиротеют.
         displayRegistry.despawnAll();
         displayRegistry.load();
@@ -190,6 +200,38 @@ public final class KTopsPlugin extends JavaPlugin {
         PlaceholderApiHook.register(this); // снимет регистрацию, если placeholders.enabled выключили
         stopTasks();
         startTasks();
+    }
+
+    /** Подключить/отключить ранги и титулы (LuckPerms, kDesign) по настройкам. */
+    private void configureDecor() {
+        if (!settings.decorEnabled) {
+            decor.configure(null, settings.decorOptions());
+            return;
+        }
+        if (decor.active()) {
+            decor.options(settings.decorOptions());
+            return;
+        }
+        DecorCache.Source source = LuckPermsHook.create(this, decor);
+        decor.configure(source, settings.decorOptions());
+        if (source == null) {
+            getSLF4JLogger().info("LuckPerms не найден — ранги и титулы в топах пустые, <display> показывает ник");
+        } else {
+            getSLF4JLogger().info("Ранги и титулы: префиксы/суффиксы LuckPerms{}",
+                    LuckPermsHook.kDesignPresent() ? " (kDesign)" : "");
+        }
+    }
+
+    /** Игроки, стоящие сейчас в топах: их ранги/титулы не вытесняются из кэша. */
+    private Set<UUID> pinnedUuids() {
+        Set<UUID> out = new HashSet<>();
+        for (TopType type : TopType.all()) {
+            Snapshot snapshot = topManager.snapshot(type);
+            for (TopEntry entry : snapshot.entries()) {
+                out.add(entry.uuid());
+            }
+        }
+        return out;
     }
 
     /** UUID онлайн-игроков для пересчёта их мест в плейсхолдерах. */
@@ -230,6 +272,7 @@ public final class KTopsPlugin extends JavaPlugin {
         balanceCollector.tickOffline(now);
         headCache.tick(now);
         importTask.tick();
+        decor.tick(now, this::pinnedUuids);
         if (now >= nextPlaceholderRefresh) {
             nextPlaceholderRefresh = now + settings.placeholdersCacheSeconds * 1000L;
             topPlaceholders.refresh(now);
@@ -285,4 +328,5 @@ public final class KTopsPlugin extends JavaPlugin {
     public DisplayRegistry displayRegistry() { return displayRegistry; }
     public DisplayUpdater displayUpdater() { return displayUpdater; }
     public TopPlaceholders topPlaceholders() { return topPlaceholders; }
+    public DecorCache decor() { return decor; }
 }

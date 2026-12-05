@@ -2,6 +2,8 @@ package com.kaboomenko.ktops.display;
 
 import com.kaboomenko.ktops.KTopsPlugin;
 import com.kaboomenko.ktops.config.Settings;
+import com.kaboomenko.ktops.decor.Decor;
+import com.kaboomenko.ktops.decor.DecorText;
 import com.kaboomenko.ktops.top.Snapshot;
 import com.kaboomenko.ktops.top.TopEntry;
 import com.kaboomenko.ktops.top.TopType;
@@ -166,10 +168,13 @@ public final class StandDisplay extends AbstractDisplay {
         }
         if (label != null && label.isValid()) {
             String value = entry == null ? null : plugin.formatter().format(type, entry.value());
-            String signature = entry == null ? "\u0001" : entry.name() + '\u0000' + value;
+            Decor decor = entry == null || !plugin.settings().decorInDisplays ? Decor.EMPTY
+                    : plugin.decor().get(entry.uuid());
+            String signature = entry == null ? "\u0001"
+                    : entry.name() + '\u0000' + value + '\u0000' + decor.stamp();
             if (!signature.equals(labelSignature)) {
                 labelSignature = signature;
-                label.text(buildLabel(entry, value));
+                label.text(buildLabel(entry, value, decor));
             }
         }
     }
@@ -215,7 +220,7 @@ public final class StandDisplay extends AbstractDisplay {
         }
     }
 
-    private Component buildLabel(TopEntry entry, String value) {
+    private Component buildLabel(TopEntry entry, String value, Decor decor) {
         Settings.StandStyle style = plugin.settings().stand;
         MiniMessage mm = plugin.messages().mini();
         TagResolver top = Placeholder.component("top", plugin.messages().title(type));
@@ -227,7 +232,7 @@ public final class StandDisplay extends AbstractDisplay {
                 lines.add(mm.deserialize(line, top, placeTag));
             } else {
                 lines.add(mm.deserialize(line, top, placeTag,
-                        Placeholder.unparsed("player", entry.name()),
+                        DecorText.resolver(decor, entry.name(), plugin.settings().decorDisplayFormat),
                         Placeholder.parsed("value", value)));
             }
         }

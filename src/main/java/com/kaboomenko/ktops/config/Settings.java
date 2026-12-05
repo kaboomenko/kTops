@@ -72,6 +72,13 @@ public final class Settings {
     public final int importBatchPerTick;
     public final double importMaxMillisPerTick;
 
+    public final boolean decorEnabled;
+    public final String decorDisplayFormat;
+    public final int decorRefreshMinutes;
+    public final int decorLookupsPerTick;
+    /** Используют ли шаблоны голограмм/подписей стендов ранг или титул (тогда их грузим). */
+    public final boolean decorInDisplays;
+
     public final boolean placeholdersEnabled;
     public final String placeholdersEmptyName;
     public final String placeholdersEmptyValue;
@@ -122,11 +129,11 @@ public final class Settings {
         ConfigurationSection formats = c.getConfigurationSection("display.hologram.formats");
         TextFormat defaultFormat = readFormat(formats == null ? null : formats.getConfigurationSection("default"),
                 new TextFormat(List.of("<gold><bold><top></bold>"), List.of(),
-                        "<yellow>#<place> <white><player> <dark_gray>» <aqua><value>",
+                        "<yellow>#<place> <display> <dark_gray>» <aqua><value>",
                         "<yellow>#<place> <dark_gray>» <gray>пусто"));
         TextFormat singleFormat = readFormat(formats == null ? null : formats.getConfigurationSection("single"),
                 new TextFormat(List.of("<gold><bold><top></bold>"), List.of(),
-                        "<yellow>#<place> <white><player><newline><aqua><value>",
+                        "<yellow>#<place> <display><newline><aqua><value>",
                         "<yellow>#<place><newline><gray>пусто"));
         for (TopType type : TopType.all()) {
             hologramFormats.put(type, readFormat(formats == null ? null : formats.getConfigurationSection(type.id()), defaultFormat));
@@ -147,7 +154,7 @@ public final class Settings {
                 c.getBoolean("display.stand.label.enabled", true),
                 c.getDouble("display.stand.label.offset", 1.15D),
                 readStyle(labelSec, new TextStyle(0.6F, false, true, "none", 200, 0.9F, true, "CENTER")),
-                listOr(labelSec, "lines", List.of("<yellow>#<place> <white><player>", "<aqua><value>")),
+                listOr(labelSec, "lines", List.of("<yellow>#<place> <display>", "<aqua><value>")),
                 listOr(labelSec, "empty-lines", List.of("<yellow>#<place> <gray>пусто")));
 
         headsFetchMojang = c.getBoolean("heads.fetch-from-mojang", true);
@@ -157,6 +164,20 @@ public final class Settings {
         saveIntervalSeconds = clamp(c.getInt("storage.save-interval-seconds", 60), 5, 3600);
         importBatchPerTick = clamp(c.getInt("import.batch-per-tick", 5), 1, 200);
         importMaxMillisPerTick = clampD(c.getDouble("import.max-millis-per-tick", 2.0D), 0.1D, 50.0D);
+
+        decorEnabled = c.getBoolean("kdesign.enabled", true);
+        decorDisplayFormat = c.getString("kdesign.display-format", "<rank> <white><nickname></white> <title>");
+        decorRefreshMinutes = clamp(c.getInt("kdesign.refresh-minutes", 10), 1, 1440);
+        decorLookupsPerTick = clamp(c.getInt("kdesign.lookups-per-tick", 2), 1, 50);
+        boolean decorUsed = com.kaboomenko.ktops.decor.DecorText.usesAny(stand.labelLines());
+        for (TopType type : TopType.all()) {
+            for (TextFormat f : List.of(hologramFormats.get(type), hologramSingleFormats.get(type))) {
+                decorUsed |= com.kaboomenko.ktops.decor.DecorText.uses(f.line())
+                        || com.kaboomenko.ktops.decor.DecorText.usesAny(f.header())
+                        || com.kaboomenko.ktops.decor.DecorText.usesAny(f.footer());
+            }
+        }
+        decorInDisplays = decorUsed;
 
         placeholdersEnabled = c.getBoolean("placeholders.enabled", true);
         placeholdersEmptyName = c.getString("placeholders.empty-name", "---");
@@ -192,6 +213,11 @@ public final class Settings {
     /** Глубина топа, нужная командам (страницы). */
     public int commandDepth() {
         return pageSize * maxPages;
+    }
+
+    /** Настройки кэша рангов/титулов (LuckPerms, kDesign). */
+    public com.kaboomenko.ktops.decor.DecorCache.Options decorOptions() {
+        return new com.kaboomenko.ktops.decor.DecorCache.Options(decorRefreshMinutes * 60_000L, decorLookupsPerTick, 8);
     }
 
     /** Настройки резолвера плейсхолдеров PlaceholderAPI. */

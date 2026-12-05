@@ -80,7 +80,19 @@ public final class AdminCommand implements TabExecutor {
                 Placeholder.unparsed("economy", economy),
                 Placeholder.unparsed("holograms", Integer.toString(plugin.displayRegistry().count(HologramDisplay.KIND))),
                 Placeholder.unparsed("stands", Integer.toString(plugin.displayRegistry().count(StandDisplay.KIND))),
-                Placeholder.unparsed("dirty", Integer.toString(plugin.topManager().dirtyCount())));
+                Placeholder.unparsed("dirty", Integer.toString(plugin.topManager().dirtyCount())),
+                Placeholder.unparsed("decor", decorStatus()));
+    }
+
+    private String decorStatus() {
+        if (!plugin.settings().decorEnabled) {
+            return "выключено (kdesign.enabled)";
+        }
+        if (!plugin.decor().active()) {
+            return "нет LuckPerms";
+        }
+        return "LuckPerms" + (com.kaboomenko.ktops.hook.LuckPermsHook.kDesignPresent() ? " + kDesign" : "")
+                + ", игроков в кэше: " + plugin.decor().size();
     }
 
     private void handleDisplay(CommandSender sender, String[] args, boolean hologram) {

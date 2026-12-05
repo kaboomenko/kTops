@@ -1,5 +1,7 @@
 package com.kaboomenko.ktops.top;
 
+import com.kaboomenko.ktops.decor.Decor;
+import com.kaboomenko.ktops.decor.DecorText;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
@@ -26,8 +28,10 @@ import java.util.function.Supplier;
  * Формат: {@code %ktops_<тип>_<ключ>[_<место>]%}, где тип — balance | kills | playtime (и алиасы).
  * <ul>
  *   <li>{@code name_N}, {@code value_N}, {@code raw_N}, {@code uuid_N}, {@code line_N} — игрок на месте N;</li>
+ *   <li>{@code rank_N}, {@code title_N} — ранг и титул игрока на месте N (kDesign / LuckPerms),
+ *       {@code display_N} — ранг, ник и титул одной строкой;</li>
  *   <li>{@code place}, {@code value}, {@code raw} — место и значение самого игрока;</li>
- *   <li>{@code size} — игроков в топе, {@code title} — название топа.</li>
+ *   <li>{@code size} — игроков в топе, {@code top} (он же {@code title}) — название топа.</li>
  * </ul>
  * Потоки: плагины вроде TAB запрашивают плейсхолдеры из своих потоков, поэтому структуры топа,
  * {@link ValueFormat} (Vault, DecimalFormat) и конфиги читаются только в главном потоке — в
@@ -51,6 +55,8 @@ public final class TopPlaceholders {
         final Component title;
         final String titleLegacy;
         final String template;
+        final String displayTemplate;
+        final boolean lineUsesDecor;
         final long builtAt;
         /** Вывод ValueFormat для каждого места — заполняется в главном потоке до публикации. */
         final String[] formatted;
@@ -58,13 +64,18 @@ public final class TopPlaceholders {
         final String[] values;
         final String[] raws;
         final String[] uuids;
-        final String[] lines;
+        /** Строки, зависящие от ранга/титула: пересчитываются при смене версии данных игрока. */
+        final Stamped[] lines;
+        final Stamped[] displays;
 
-        TypeCache(Snapshot snapshot, Component title, String titleLegacy, String template, long builtAt) {
+        TypeCache(Snapshot snapshot, Component title, String titleLegacy, String template,
+                  String displayTemplate, long builtAt) {
             this.snapshot = snapshot;
             this.title = title;
             this.titleLegacy = titleLegacy;
             this.template = template;
+            this.displayTemplate = displayTemplate;
+            this.lineUsesDecor = DecorText.uses(template);
             this.builtAt = builtAt;
             int n = snapshot.size();
             formatted = new String[n];
@@ -72,8 +83,13 @@ public final class TopPlaceholders {
             values = new String[n];
             raws = new String[n];
             uuids = new String[n];
-            lines = new String[n];
+            lines = new Stamped[n];
+            displays = new Stamped[n];
         }
+    }
+
+    /** Строка, вычисленная для конкретной версии ранга/титула игрока. */
+    private record Stamped(long stamp, String value) {
     }
 
     /** Значение игрока, отформатированное в главном потоке; legacy/raw считаются лениво. */
@@ -104,6 +120,8 @@ public final class TopPlaceholders {
     private final ValueFormat format;
     private final Function<TopType, Component> titles;
     private final Supplier<String> lineTemplate;
+    private final Supplier<String> displayTemplate;
+    private final Function<UUID, Decor> decor;
     private final Supplier<? extends Collection<UUID>> online;
     private final LongSupplier clock;
     private final MiniMessage mini = MiniMessage.miniMessage();
@@ -114,21 +132,31 @@ public final class TopPlaceholders {
     private final AtomicIntegerArray sizes = new AtomicIntegerArray(TYPES.length);
     /** 1, если место/значение игрока этого типа когда-либо запрашивали — тогда refresh считает онлайн-игроков. */
     private final AtomicIntegerArray viewerUsed = new AtomicIntegerArray(TYPES.length);
+    /** До какого места запрашивали ранг/титул — столько записей подгружаем заранее при смене топа. */
+    private final AtomicIntegerArray decorDepth = new AtomicIntegerArray(TYPES.length);
     private final List<ConcurrentHashMap<UUID, ViewerEntry>> viewers = new ArrayList<>(TYPES.length);
 
+    /**
+     * @param decor           ранг/титул игрока (любой поток; возвращает то, что уже загружено)
+     * @param displayTemplate шаблон «ранг ник титул» (kdesign.display-format)
+     */
     public TopPlaceholders(TopManager top, ValueFormat format, Function<TopType, Component> titles,
-                           Supplier<String> lineTemplate, Supplier<? extends Collection<UUID>> online,
+                           Supplier<String> lineTemplate, Function<UUID, Decor> decor,
+                           Supplier<String> displayTemplate, Supplier<? extends Collection<UUID>> online,
                            Options options) {
-        this(top, format, titles, lineTemplate, online, options, System::currentTimeMillis);
+        this(top, format, titles, lineTemplate, decor, displayTemplate, online, options, System::currentTimeMillis);
     }
 
     public TopPlaceholders(TopManager top, ValueFormat format, Function<TopType, Component> titles,
-                           Supplier<String> lineTemplate, Supplier<? extends Collection<UUID>> online,
+                           Supplier<String> lineTemplate, Function<UUID, Decor> decor,
+                           Supplier<String> displayTemplate, Supplier<? extends Collection<UUID>> online,
                            Options options, LongSupplier clock) {
         this.top = top;
         this.format = format;
         this.titles = titles;
         this.lineTemplate = lineTemplate;
+        this.decor = decor;
+        this.displayTemplate = displayTemplate;
         this.online = online;
         this.options = options;
         this.clock = clock;
@@ -159,11 +187,14 @@ public final class TopPlaceholders {
             out.add("%ktops_" + t + "_raw_<место>%");
             out.add("%ktops_" + t + "_uuid_<место>%");
             out.add("%ktops_" + t + "_line_<место>%");
+            out.add("%ktops_" + t + "_rank_<место>%");
+            out.add("%ktops_" + t + "_title_<место>%");
+            out.add("%ktops_" + t + "_display_<место>%");
             out.add("%ktops_" + t + "_place%");
             out.add("%ktops_" + t + "_value%");
             out.add("%ktops_" + t + "_raw%");
             out.add("%ktops_" + t + "_size%");
-            out.add("%ktops_" + t + "_title%");
+            out.add("%ktops_" + t + "_top%");
         }
         return out;
     }
@@ -237,7 +268,7 @@ public final class TopPlaceholders {
                 case "value", "amount" -> viewer(type, viewer, mainThread, 1);
                 case "raw" -> viewer(type, viewer, mainThread, 2);
                 case "size", "count" -> Integer.toString(size(type, mainThread));
-                case "title", "name" -> title(type, mainThread);
+                case "top", "topname", "title", "name" -> title(type, mainThread);
                 default -> null;
             };
         }
@@ -251,15 +282,30 @@ public final class TopPlaceholders {
         TopEntry entry = cache == null ? null : cache.snapshot.entry(place);
         Options o = options;
         return switch (key) {
-            case "name", "player" -> entry == null ? o.emptyName()
+            case "name", "player", "nickname", "nick" -> entry == null ? o.emptyName()
                     : cached(cache.names, idx, () -> entry.name());
+            case "rank", "prefix" -> entry == null ? "" : decorOf(type, entry, place).rankLegacy();
+            case "title", "suffix" -> entry == null ? "" : decorOf(type, entry, place).titleLegacy();
+            case "display", "full" -> {
+                if (entry == null) {
+                    yield o.emptyName();
+                }
+                Decor d = decorOf(type, entry, place);
+                yield stamped(cache.displays, idx, d.stamp(),
+                        () -> legacy.serialize(DecorText.display(d, entry.name(), cache.displayTemplate)));
+            }
             case "value", "amount" -> entry == null ? o.emptyValue()
                     : cached(cache.values, idx, () -> toLegacy(cache.formatted[idx]));
             case "raw" -> entry == null ? o.emptyValue()
                     : cached(cache.raws, idx, () -> raw(type, entry.value()));
             case "uuid" -> entry == null ? "" : cached(cache.uuids, idx, () -> entry.uuid().toString());
-            case "line" -> entry == null ? o.emptyValue()
-                    : cached(cache.lines, idx, () -> line(cache, entry, idx));
+            case "line" -> {
+                if (entry == null) {
+                    yield o.emptyValue();
+                }
+                Decor d = cache.lineUsesDecor ? decorOf(type, entry, place) : Decor.EMPTY;
+                yield stamped(cache.lines, idx, d.stamp(), () -> line(cache, entry, idx, d));
+            }
             default -> null;
         };
     }
@@ -275,12 +321,18 @@ public final class TopPlaceholders {
             return cache;
         }
         Component title = titles.apply(type);
-        cache = new TypeCache(snapshot, title, legacy.serialize(title), lineTemplate.get(), now);
+        cache = new TypeCache(snapshot, title, legacy.serialize(title), lineTemplate.get(),
+                displayTemplate.get(), now);
         List<TopEntry> entries = snapshot.entries();
         for (int k = 0; k < cache.formatted.length; k++) {
             cache.formatted[k] = format.format(type, entries.get(k).value());
         }
         caches.set(i, cache); // volatile-публикация: читатели видят заполненный formatted
+        // Новые игроки на запрашиваемых местах: ранг/титул начинают грузиться сразу
+        int prefetch = Math.min(decorDepth.get(i), entries.size());
+        for (int k = 0; k < prefetch; k++) {
+            decor.apply(entries.get(k).uuid());
+        }
         return cache;
     }
 
@@ -391,13 +443,31 @@ public final class TopPlaceholders {
         return -1;
     }
 
-    private String line(TypeCache cache, TopEntry entry, int idx) {
+    private String line(TypeCache cache, TopEntry entry, int idx, Decor d) {
         Component component = mini.deserialize(cache.template,
                 Placeholder.component("top", cache.title),
                 Placeholder.unparsed("place", Integer.toString(entry.place())),
-                Placeholder.unparsed("player", entry.name()),
+                DecorText.resolver(d, entry.name(), cache.displayTemplate),
                 Placeholder.parsed("value", cache.formatted[idx]));
         return legacy.serialize(component);
+    }
+
+    /** Ранг/титул игрока на месте; запоминает глубину для предзагрузки. Любой поток. */
+    private Decor decorOf(TopType type, TopEntry entry, int place) {
+        int i = type.ordinal();
+        if (decorDepth.get(i) < place) {
+            decorDepth.accumulateAndGet(i, place, Math::max);
+        }
+        return decor.apply(entry.uuid());
+    }
+
+    private static String stamped(Stamped[] slot, int idx, long stamp, Supplier<String> compute) {
+        Stamped v = slot[idx];
+        if (v == null || v.stamp() != stamp) {
+            v = new Stamped(stamp, compute.get());
+            slot[idx] = v; // гонка безвредна: неизменяемая запись, вычисление потокобезопасно
+        }
+        return v.value();
     }
 
     private String toLegacy(String miniMessage) {
