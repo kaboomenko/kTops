@@ -84,7 +84,7 @@ public final class TopCommand implements TabExecutor {
             PlayerRecord record = plugin.topManager().get(player.getUniqueId());
             if (place > 0 && record != null) {
                 messages.send(sender, "top.your-place",
-                        Placeholder.unparsed("place", Integer.toString(place)),
+                        settings.placeColors.tags(place),
                         Placeholder.parsed("value", plugin.formatter().format(type, type.value(record))));
             } else {
                 messages.send(sender, "top.not-ranked");
@@ -115,7 +115,7 @@ public final class TopCommand implements TabExecutor {
             TopEntry entry = snapshot.entries().get(i);
             Decor decor = useDecor ? plugin.decor().getNow(entry.uuid()) : Decor.EMPTY;
             lines.add(messages.get("top.line", top,
-                    Placeholder.unparsed("place", Integer.toString(entry.place())),
+                    settings.placeColors.tags(entry.place()),
                     DecorText.resolver(decor, entry.name(), settings.decorDisplayFormat),
                     Placeholder.parsed("value", plugin.formatter().format(type, entry.value()))));
         }

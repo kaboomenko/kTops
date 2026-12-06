@@ -9,10 +9,10 @@ top:
     kills: "Топ по киллам"
     playtime: "Топ по наигранному времени"
   header: "<gold><bold><top></bold> <gray>— страница <yellow><page></yellow><gray>/<yellow><pages>"
-  # Плейсхолдеры строки: <place> <value> <nickname>/<player> <rank> <title> <display> (см. config.yml)
-  line: "<yellow>#<place> <display> <dark_gray>» <aqua><value>"
+  # Плейсхолдеры строки: <place> <place_color> <value> <nickname>/<player> <rank> <title> <display> (см. config.yml)
+  line: "<place_color>#<place></place_color> <display> <dark_gray>» <aqua><value>"
   footer: "<gray>Следующая страница: <yellow>/<command> <next>"
-  your-place: "<gray>Ваше место: <yellow>#<place> <gray>(<aqua><value><gray>)"
+  your-place: "<gray>Ваше место: <place_color>#<place></place_color> <gray>(<aqua><value><gray>)"
   not-ranked: "<gray>Вы пока не попали в этот топ."
   empty: "<gray>Топ пока пуст."
   no-page: "<red>Страницы <page> нет. Всего страниц: <pages>."

@@ -12,6 +12,14 @@ top:
   show-your-place: true
   # Не показывать игроков с нулевым значением (0 киллов, 0 баланс, 0 минут)
   hide-zero-values: true
+  # Цвет номера места — тег <place_color> в голограммах, подписях стендов, /baltop и
+  # %ktops_<тип>_line_<место>%; для своих голограмм через PlaceholderAPI — %ktops_<тип>_color_<место>%.
+  # Ключ — место или диапазон мест, значение — #RRGGBB или имя цвета. default — остальные места.
+  place-colors:
+    "1": "#00FB0A"
+    "2": "#FFC400"
+    "3-10": "#FF0034"
+    default: "#FFFF55"
 
 balance:
   enabled: true
@@ -72,24 +80,30 @@ display:
     full-bright: true
     # LEFT | CENTER | RIGHT
     alignment: CENTER
+    # Каждая строка — отдельный TextDisplay со своей подложкой по ширине текста (как ряды GHolo).
+    # false — один TextDisplay и общий прямоугольный фон на всю голограмму.
+    split-lines: true
+    # Расстояние между строками в режиме split-lines, блоков (умножается на scale; в GHolo — 0.26)
+    line-spacing: 0.26
     formats:
       # Голограмма на несколько мест (например 1-10). Плейсхолдеры:
-      #   <top> — название топа, <place> — место, <value> — значение,
+      #   <top> — название топа, <place> — место, <place_color> — цвет места (top.place-colors),
+      #   <value> — значение,
       #   <nickname> (он же <player>) — ник, <rank> — ранг, <title> — титул (из kDesign),
       #   <display> — ранг, ник и титул одной строкой по шаблону kdesign.display-format
       default:
         header:
           - "<gold><bold><top></bold>"
         footer: []
-        line: "<yellow>#<place> <display> <dark_gray>» <aqua><value>"
-        empty-line: "<yellow>#<place> <dark_gray>» <gray>пусто"
+        line: "<place_color>#<place></place_color> <display> <dark_gray>» <aqua><value>"
+        empty-line: "<place_color>#<place></place_color> <dark_gray>» <gray>пусто"
       # Голограмма на одно место
       single:
         header:
           - "<gold><bold><top></bold>"
         footer: []
-        line: "<yellow>#<place> <display><newline><aqua><value>"
-        empty-line: "<yellow>#<place><newline><gray>пусто"
+        line: "<place_color>#<place></place_color> <display><newline><aqua><value>"
+        empty-line: "<place_color>#<place></place_color><newline><gray>пусто"
       # Переопределения для конкретного топа (ключи те же, что в default/single):
       # balance: { ... }
       # balance-single: { ... }
@@ -113,12 +127,15 @@ display:
       line-width: 200
       full-bright: true
       alignment: CENTER
+      # Строки подписи отдельными сущностями (имеет смысл с фоном: background: default)
+      split-lines: false
+      line-spacing: 0.26
       # Плейсхолдеры те же, что у голограмм
       lines:
-        - "<yellow>#<place> <display>"
+        - "<place_color>#<place></place_color> <display>"
         - "<aqua><value>"
       empty-lines:
-        - "<yellow>#<place> <gray>пусто"
+        - "<place_color>#<place></place_color> <gray>пусто"
 
 heads:
   # Скины сохраняются при входе игрока (бесплатно). Для игроков, которые ещё не заходили

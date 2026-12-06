@@ -46,7 +46,7 @@ import java.util.UUID;
 public final class KTopsPlugin extends JavaPlugin {
 
     private NamespacedKey markerKey;
-    private Settings settings;
+    private volatile Settings settings;
     private Messages messages;
     private SqliteStorage storage;
     private TopManager topManager;
@@ -127,7 +127,8 @@ public final class KTopsPlugin extends JavaPlugin {
         // Лямбды читают поля при каждом вызове: после /ktops reload messages и settings заменяются
         topPlaceholders = new TopPlaceholders(topManager, (type, value) -> formatter.format(type, value),
                 type -> messages.title(type), () -> messages.raw("top.line"), decor::get,
-                () -> settings.decorDisplayFormat, this::onlineUuids, settings.placeholderOptions());
+                () -> settings.decorDisplayFormat, place -> settings.placeColors.color(place),
+                this::onlineUuids, settings.placeholderOptions());
         PlaceholderApiHook.register(this);
         startTasks();
         getSLF4JLogger().info("kTops включён");

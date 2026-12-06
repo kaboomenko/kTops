@@ -10,14 +10,11 @@ import com.kaboomenko.ktops.top.TopEntry;
 import com.kaboomenko.ktops.top.TopType;
 import com.kaboomenko.ktops.top.ValueFormatter;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
-import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.entity.TextDisplay;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,7 +26,7 @@ public final class HologramDisplay extends AbstractDisplay {
 
     private final int from;
     private final int to;
-    private TextDisplay entity;
+    private final TextRows rows;
     private String lastSignature;
 
     public HologramDisplay(KTopsPlugin plugin, String name, TopType type, String world, double x, double y, double z,
@@ -37,6 +34,7 @@ public final class HologramDisplay extends AbstractDisplay {
         super(plugin, name, type, world, x, y, z, 0.0F);
         this.from = Math.max(1, Math.min(from, to));
         this.to = Math.max(from, to);
+        this.rows = new TextRows(plugin);
     }
 
     @Override
@@ -56,41 +54,26 @@ public final class HologramDisplay extends AbstractDisplay {
 
     @Override
     public boolean isSpawned() {
-        return entity != null && entity.isValid();
+        return rows.isSpawned();
     }
 
     @Override
     public void spawn(World w) {
         despawn();
-        Location loc = new Location(w, x, y, z);
-        Settings.TextStyle style = plugin.settings().hologramStyle;
-        entity = w.spawn(loc, TextDisplay.class, e -> {
-            DisplayStyles.applyText(e, style, plugin.markerKey());
-            e.text(Component.empty());
-        });
-        plugin.displayRegistry().own(entity);
+        rows.spawn(w, x, y, z, plugin.settings().hologramStyle);
         lastSignature = null;
         render(currentSnapshot());
     }
 
     @Override
     public void despawn() {
-        if (entity != null) {
-            plugin.displayRegistry().disown(entity);
-            if (entity.isValid()) {
-                entity.remove();
-            }
-            entity = null;
-        }
+        rows.despawn();
         lastSignature = null;
     }
 
     @Override
     public void onUnloaded() {
-        if (entity != null) {
-            plugin.displayRegistry().disown(entity);
-        }
-        entity = null;
+        rows.onUnloaded();
         lastSignature = null;
     }
 
@@ -125,10 +108,11 @@ public final class HologramDisplay extends AbstractDisplay {
             return;
         }
         lastSignature = sig;
-        entity.text(build(names, values, decors));
+        rows.show(build(names, values, decors));
     }
 
-    private Component build(String[] names, String[] values, Decor[] decors) {
+    /** Строки голограммы по шаблону (каждая может содержать {@code <newline>}). */
+    private List<Component> build(String[] names, String[] values, Decor[] decors) {
         String displayFormat = plugin.settings().decorDisplayFormat;
         Settings.TextFormat format = plugin.settings().hologramFormat(type, from == to);
         MiniMessage mm = plugin.messages().mini();
@@ -138,7 +122,7 @@ public final class HologramDisplay extends AbstractDisplay {
             lines.add(mm.deserialize(line, top));
         }
         for (int i = 0; i < names.length; i++) {
-            TagResolver place = Placeholder.unparsed("place", Integer.toString(from + i));
+            TagResolver place = plugin.settings().placeColors.tags(from + i);
             if (names[i] == null) {
                 lines.add(mm.deserialize(format.emptyLine(), top, place));
             } else {
@@ -150,7 +134,7 @@ public final class HologramDisplay extends AbstractDisplay {
         for (String line : format.footer()) {
             lines.add(mm.deserialize(line, top));
         }
-        return Component.join(JoinConfiguration.newlines(), lines);
+        return lines;
     }
 
     @Override

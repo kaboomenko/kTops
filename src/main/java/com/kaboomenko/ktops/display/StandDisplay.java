@@ -8,7 +8,6 @@ import com.kaboomenko.ktops.top.Snapshot;
 import com.kaboomenko.ktops.top.TopEntry;
 import com.kaboomenko.ktops.top.TopType;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
@@ -40,7 +39,7 @@ public final class StandDisplay extends AbstractDisplay {
 
     private final int place;
     private ArmorStand stand;
-    private TextDisplay label;
+    private final TextRows label;
     private UUID headUuid;
     private boolean headSet;
     private boolean headTextured;
@@ -51,6 +50,7 @@ public final class StandDisplay extends AbstractDisplay {
                         float yaw, int place) {
         super(plugin, name, type, world, x, y, z, yaw);
         this.place = Math.max(1, place);
+        this.label = new TextRows(plugin);
     }
 
     @Override
@@ -78,7 +78,7 @@ public final class StandDisplay extends AbstractDisplay {
             return false;
         }
         // Подпись — отдельная сущность; если её убили (/kill), healAll пересоздаст стенд целиком.
-        return !plugin.settings().stand.labelEnabled() || (label != null && label.isValid());
+        return !plugin.settings().stand.labelEnabled() || label.isSpawned();
     }
 
     @Override
@@ -106,12 +106,7 @@ public final class StandDisplay extends AbstractDisplay {
 
         Settings.StandStyle style = plugin.settings().stand;
         if (style.labelEnabled()) {
-            Location labelLoc = new Location(w, x, y + style.labelOffset(), z);
-            label = w.spawn(labelLoc, TextDisplay.class, e -> {
-                DisplayStyles.applyText(e, style.labelStyle(), plugin.markerKey());
-                e.text(Component.empty());
-            });
-            plugin.displayRegistry().own(label);
+            label.spawn(w, x, y + style.labelOffset(), z, style.labelStyle());
         }
         headSet = false;
         headUuid = null;
@@ -128,13 +123,7 @@ public final class StandDisplay extends AbstractDisplay {
             }
             stand = null;
         }
-        if (label != null) {
-            plugin.displayRegistry().disown(label);
-            if (label.isValid()) {
-                label.remove();
-            }
-            label = null;
-        }
+        label.despawn();
         headSet = false;
         labelSignature = null;
     }
@@ -144,11 +133,8 @@ public final class StandDisplay extends AbstractDisplay {
         if (stand != null) {
             plugin.displayRegistry().disown(stand);
         }
-        if (label != null) {
-            plugin.displayRegistry().disown(label);
-        }
+        label.onUnloaded();
         stand = null;
-        label = null;
         headSet = false;
         labelSignature = null;
     }
@@ -166,7 +152,7 @@ public final class StandDisplay extends AbstractDisplay {
         if (needHead) {
             applyHead(entry);
         }
-        if (label != null && label.isValid()) {
+        if (plugin.settings().stand.labelEnabled() && label.isSpawned()) {
             String value = entry == null ? null : plugin.formatter().format(type, entry.value());
             Decor decor = entry == null || !plugin.settings().decorInDisplays ? Decor.EMPTY
                     : plugin.decor().getNow(entry.uuid());
@@ -174,7 +160,7 @@ public final class StandDisplay extends AbstractDisplay {
                     : entry.name() + '\u0000' + value + '\u0000' + decor.stamp();
             if (!signature.equals(labelSignature)) {
                 labelSignature = signature;
-                label.text(buildLabel(entry, value, decor));
+                label.show(buildLabel(entry, value, decor));
             }
         }
     }
@@ -220,11 +206,11 @@ public final class StandDisplay extends AbstractDisplay {
         }
     }
 
-    private Component buildLabel(TopEntry entry, String value, Decor decor) {
+    private List<Component> buildLabel(TopEntry entry, String value, Decor decor) {
         Settings.StandStyle style = plugin.settings().stand;
         MiniMessage mm = plugin.messages().mini();
         TagResolver top = Placeholder.component("top", plugin.messages().title(type));
-        TagResolver placeTag = Placeholder.unparsed("place", Integer.toString(place));
+        TagResolver placeTag = plugin.settings().placeColors.tags(place);
         List<String> template = entry == null ? style.labelEmptyLines() : style.labelLines();
         List<Component> lines = new ArrayList<>(template.size());
         for (String line : template) {
@@ -236,7 +222,7 @@ public final class StandDisplay extends AbstractDisplay {
                         Placeholder.parsed("value", value)));
             }
         }
-        return Component.join(JoinConfiguration.newlines(), lines);
+        return lines;
     }
 
     @Override

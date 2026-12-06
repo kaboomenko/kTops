@@ -16,9 +16,15 @@ import java.util.UUID;
 /** Типизированные настройки из config.yml. Неизменяемый объект, пересоздаётся при reload. */
 public final class Settings {
 
-    /** Внешний вид TextDisplay (голограммы и подписи стендов). */
+    /**
+     * Внешний вид TextDisplay (голограммы и подписи стендов).
+     *
+     * @param splitLines  каждая строка — отдельный TextDisplay со своей подложкой (как ряды GHolo)
+     * @param lineSpacing расстояние между строками в режиме splitLines, блоков при scale 1
+     */
     public record TextStyle(float viewRange, boolean seeThrough, boolean shadow, String background,
-                            int lineWidth, float scale, boolean fullBright, String alignment) {
+                            int lineWidth, float scale, boolean fullBright, String alignment,
+                            boolean splitLines, double lineSpacing) {
     }
 
     /** Шаблон строк голограммы. */
@@ -33,6 +39,7 @@ public final class Settings {
     public final int maxPages;
     public final boolean showYourPlace;
     public final boolean hideZeroValues;
+    public final PlaceColors placeColors;
 
     public final boolean balanceEnabled;
     public final int onlineBatchPerTick;
@@ -98,6 +105,7 @@ public final class Settings {
         maxPages = clamp(c.getInt("top.max-pages", 10), 1, 100);
         showYourPlace = c.getBoolean("top.show-your-place", true);
         hideZeroValues = c.getBoolean("top.hide-zero-values", true);
+        placeColors = PlaceColors.parse(c.getConfigurationSection("top.place-colors"), warnings);
 
         balanceEnabled = c.getBoolean("balance.enabled", true);
         onlineBatchPerTick = clamp(c.getInt("balance.online-batch-per-tick", 15), 1, 1000);
@@ -125,17 +133,17 @@ public final class Settings {
         snapToBlockCenter = c.getBoolean("display.snap-to-block-center", true);
         hologramCreateYOffset = c.getDouble("display.hologram.create-y-offset", 1.8D);
         hologramStyle = readStyle(c.getConfigurationSection("display.hologram"),
-                new TextStyle(1.0F, false, true, "default", 250, 1.0F, true, "CENTER"));
+                new TextStyle(1.0F, false, true, "default", 250, 1.0F, true, "CENTER", true, 0.26D));
 
         ConfigurationSection formats = c.getConfigurationSection("display.hologram.formats");
         TextFormat defaultFormat = readFormat(formats == null ? null : formats.getConfigurationSection("default"),
                 new TextFormat(List.of("<gold><bold><top></bold>"), List.of(),
-                        "<yellow>#<place> <display> <dark_gray>» <aqua><value>",
-                        "<yellow>#<place> <dark_gray>» <gray>пусто"));
+                        "<place_color>#<place></place_color> <display> <dark_gray>» <aqua><value>",
+                        "<place_color>#<place></place_color> <dark_gray>» <gray>пусто"));
         TextFormat singleFormat = readFormat(formats == null ? null : formats.getConfigurationSection("single"),
                 new TextFormat(List.of("<gold><bold><top></bold>"), List.of(),
-                        "<yellow>#<place> <display><newline><aqua><value>",
-                        "<yellow>#<place><newline><gray>пусто"));
+                        "<place_color>#<place></place_color> <display><newline><aqua><value>",
+                        "<place_color>#<place></place_color><newline><gray>пусто"));
         for (TopType type : TopType.all()) {
             hologramFormats.put(type, readFormat(formats == null ? null : formats.getConfigurationSection(type.id()), defaultFormat));
             hologramSingleFormats.put(type, readFormat(formats == null ? null : formats.getConfigurationSection(type.id() + "-single"), singleFormat));
@@ -154,9 +162,9 @@ public final class Settings {
                 emptyHead,
                 c.getBoolean("display.stand.label.enabled", true),
                 c.getDouble("display.stand.label.offset", 1.15D),
-                readStyle(labelSec, new TextStyle(0.6F, false, true, "none", 200, 0.9F, true, "CENTER")),
-                listOr(labelSec, "lines", List.of("<yellow>#<place> <display>", "<aqua><value>")),
-                listOr(labelSec, "empty-lines", List.of("<yellow>#<place> <gray>пусто")));
+                readStyle(labelSec, new TextStyle(0.6F, false, true, "none", 200, 0.9F, true, "CENTER", false, 0.26D)),
+                listOr(labelSec, "lines", List.of("<place_color>#<place></place_color> <display>", "<aqua><value>")),
+                listOr(labelSec, "empty-lines", List.of("<place_color>#<place></place_color> <gray>пусто")));
 
         headsFetchMojang = c.getBoolean("heads.fetch-from-mojang", true);
         headLookupIntervalTicks = clamp(c.getInt("heads.lookup-interval-ticks", 40), 1, 20 * 600);
@@ -241,7 +249,9 @@ public final class Settings {
                 clamp(s.getInt("line-width", d.lineWidth()), 1, 10_000),
                 (float) s.getDouble("scale", d.scale()),
                 s.getBoolean("full-bright", d.fullBright()),
-                s.getString("alignment", d.alignment()).toUpperCase(Locale.ROOT));
+                s.getString("alignment", d.alignment()).toUpperCase(Locale.ROOT),
+                s.getBoolean("split-lines", d.splitLines()),
+                clampD(s.getDouble("line-spacing", d.lineSpacing()), 0.05D, 5.0D));
     }
 
     private static TextFormat readFormat(ConfigurationSection s, TextFormat d) {

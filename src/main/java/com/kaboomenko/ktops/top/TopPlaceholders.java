@@ -3,6 +3,7 @@ package com.kaboomenko.ktops.top;
 import com.kaboomenko.ktops.decor.Decor;
 import com.kaboomenko.ktops.decor.DecorText;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -20,6 +21,7 @@ import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -123,6 +125,7 @@ public final class TopPlaceholders {
     private final Supplier<String> lineTemplate;
     private final Supplier<String> displayTemplate;
     private final Function<UUID, Decor> decor;
+    private final IntFunction<TextColor> placeColor;
     private final Supplier<? extends Collection<UUID>> online;
     private final LongSupplier clock;
     private final MiniMessage mini = MiniMessage.miniMessage();
@@ -143,24 +146,27 @@ public final class TopPlaceholders {
     /**
      * @param decor           ранг/титул игрока (любой поток; возвращает то, что уже загружено)
      * @param displayTemplate шаблон «ранг ник титул» (kdesign.display-format)
+     * @param placeColor      цвет номера места (top.place-colors), любой поток
      */
     public TopPlaceholders(TopManager top, ValueFormat format, Function<TopType, Component> titles,
                            Supplier<String> lineTemplate, Function<UUID, Decor> decor,
-                           Supplier<String> displayTemplate, Supplier<? extends Collection<UUID>> online,
-                           Options options) {
-        this(top, format, titles, lineTemplate, decor, displayTemplate, online, options, System::currentTimeMillis);
+                           Supplier<String> displayTemplate, IntFunction<TextColor> placeColor,
+                           Supplier<? extends Collection<UUID>> online, Options options) {
+        this(top, format, titles, lineTemplate, decor, displayTemplate, placeColor, online, options,
+                System::currentTimeMillis);
     }
 
     public TopPlaceholders(TopManager top, ValueFormat format, Function<TopType, Component> titles,
                            Supplier<String> lineTemplate, Function<UUID, Decor> decor,
-                           Supplier<String> displayTemplate, Supplier<? extends Collection<UUID>> online,
-                           Options options, LongSupplier clock) {
+                           Supplier<String> displayTemplate, IntFunction<TextColor> placeColor,
+                           Supplier<? extends Collection<UUID>> online, Options options, LongSupplier clock) {
         this.top = top;
         this.format = format;
         this.titles = titles;
         this.lineTemplate = lineTemplate;
         this.decor = decor;
         this.displayTemplate = displayTemplate;
+        this.placeColor = placeColor;
         this.online = online;
         this.options = options;
         this.clock = clock;
@@ -195,6 +201,7 @@ public final class TopPlaceholders {
             out.add("%ktops_" + t + "_rank_<место>%");
             out.add("%ktops_" + t + "_title_<место>%");
             out.add("%ktops_" + t + "_display_<место>%");
+            out.add("%ktops_" + t + "_color_<место>%");
             out.add("%ktops_" + t + "_place%");
             out.add("%ktops_" + t + "_value%");
             out.add("%ktops_" + t + "_raw%");
@@ -281,6 +288,9 @@ public final class TopPlaceholders {
         int place = parsePlace(rest.substring(sep2 + 1));
         if (place < 1) {
             return null;
+        }
+        if (key.equals("color")) {
+            return legacyColor(placeColor.apply(place)); // цвет номера места, даже если оно пустое
         }
         TypeCache cache = typeCache(type, mainThread);
         int idx = place - 1;
@@ -456,6 +466,7 @@ public final class TopPlaceholders {
         Component component = mini.deserialize(cache.template,
                 Placeholder.component("top", cache.title),
                 Placeholder.unparsed("place", Integer.toString(entry.place())),
+                Placeholder.styling("place_color", placeColor.apply(entry.place())),
                 DecorText.resolver(d, entry.name(), cache.displayTemplate),
                 Placeholder.parsed("value", cache.formatted[idx]));
         return legacy.serialize(component);
@@ -482,6 +493,16 @@ public final class TopPlaceholders {
 
     private String toLegacy(String miniMessage) {
         return legacy.serialize(mini.deserialize(miniMessage));
+    }
+
+    /** Цвет в виде §x§R§R§G§G§B§B (понимают скорборды, TAB, голограммы с PlaceholderAPI). */
+    static String legacyColor(TextColor color) {
+        String hex = color.asHexString().substring(1);
+        StringBuilder b = new StringBuilder(14).append("§x");
+        for (int k = 0; k < hex.length(); k++) {
+            b.append('§').append(hex.charAt(k));
+        }
+        return b.toString();
     }
 
     /** Число без форматирования: баланс как есть, киллы — целое, время — секунды. */

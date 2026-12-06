@@ -271,4 +271,19 @@ class DecorTextTest {
         assertEquals(NamedTextColor.RED, leaf(glyph, "Admin").color());
         assertEquals("\uE7A7a", plain(DecorText.parse("\uE7A7a§c")));
     }
+
+    @Test
+    void splitLinesKeepsStylesPerLine() {
+        Component c = MiniMessage.miniMessage().deserialize(
+                "<gold><bold>Топ</bold></gold><newline><red>#1 <white>Alpha<newline><gray>пусто");
+        List<Component> lines = DecorText.splitLines(c);
+        assertEquals(3, lines.size());
+        assertEquals("Топ", plain(lines.get(0)));
+        assertEquals("#1 Alpha", plain(lines.get(1)));
+        assertEquals("пусто", plain(lines.get(2)));
+        assertEquals(TextDecoration.State.TRUE, leaves(lines.get(0)).get(0).decoration(TextDecoration.BOLD));
+        assertEquals(NamedTextColor.WHITE, leaf(lines.get(1), "Alpha").color());
+        assertEquals(1, DecorText.splitLines(Component.text("одна строка")).size());
+        assertEquals(List.of("", ""), DecorText.splitLines(Component.newline()).stream().map(DecorTextTest::plain).toList());
+    }
 }

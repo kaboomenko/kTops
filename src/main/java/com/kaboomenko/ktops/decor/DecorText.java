@@ -487,6 +487,45 @@ public final class DecorText {
         }
     }
 
+    /**
+     * Разбить компонент на строки по переводам строк ({@code <newline>}), сохранив стили —
+     * для голограмм, где каждая строка — отдельная сущность со своей подложкой.
+     */
+    public static List<Component> splitLines(Component input) {
+        List<Run> runs = new ArrayList<>();
+        flatten(input, Style.empty(), runs);
+        List<List<Component>> lines = new ArrayList<>();
+        List<Component> current = new ArrayList<>();
+        lines.add(current);
+        for (Run run : runs) {
+            if (run.opaque() != null) {
+                current.add(run.opaque());
+                continue;
+            }
+            String text = run.text();
+            int start = 0;
+            for (int k = 0; k < text.length(); k++) {
+                if (text.charAt(k) == '\n') {
+                    if (k > start) {
+                        current.add(Component.text(text.substring(start, k), run.style()));
+                    }
+                    current = new ArrayList<>();
+                    lines.add(current);
+                    start = k + 1;
+                }
+            }
+            if (start < text.length()) {
+                current.add(Component.text(text.substring(start), run.style()));
+            }
+        }
+        List<Component> out = new ArrayList<>(lines.size());
+        for (List<Component> parts : lines) {
+            out.add(parts.isEmpty() ? Component.empty()
+                    : parts.size() == 1 ? parts.get(0) : Component.text().append(parts).build());
+        }
+        return out;
+    }
+
     // ---------- шаблоны ----------
 
     /**

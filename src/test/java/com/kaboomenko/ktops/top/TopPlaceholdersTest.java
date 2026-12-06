@@ -59,6 +59,7 @@ class TopPlaceholdersTest {
                     return decors.getOrDefault(uuid, Decor.EMPTY);
                 },
                 () -> "<rank> <white><nickname></white> <title>",
+                place -> com.kaboomenko.ktops.config.PlaceColors.DEFAULTS.color(place),
                 () -> online, OPTIONS, () -> now);
     }
 
@@ -320,5 +321,18 @@ class TopPlaceholdersTest {
         assertTrue(decorRequested.contains(newcomer));
         assertTrue(decorRequested.contains(first));
         assertFalse(decorRequested.contains(second)); // теперь третий — глубже запрошенного
+    }
+
+    @Test
+    void placeColorsInLineAndColorPlaceholder() {
+        assertEquals("§x§0§0§f§b§0§a", placeholders.resolve(null, "balance_color_1", true));
+        assertEquals("§x§f§f§c§4§0§0", placeholders.resolve(null, "kills_color_2", false));
+        assertEquals("§x§f§f§0§0§3§4", placeholders.resolve(null, "balance_color_7", true)); // место пустое — цвет всё равно
+        assertNull(placeholders.resolve(null, "balance_color_0", true));
+        lineTemplate = "<place_color>#<place></place_color> <player>";
+        create(10);
+        String line = placeholders.resolve(null, "balance_line_1", true);
+        assertEquals("#1 Alpha", strip(line));
+        assertTrue(line.startsWith("§"), line); // номер окрашен (в тестах без Paper hex огрубляется)
     }
 }
