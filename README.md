@@ -147,6 +147,11 @@ kLocalization: если kDesign отдаёт титул токеном `{kdesign
 подложки — `background: default | none | "#AARRGGBB"`. Для подписей стендов то же самое включается
 в `display.stand.label` (по умолчанию выключено, так как у подписей нет фона).
 
+В режиме строк каждая строка центрируется сама и не переносится: `alignment` LEFT/RIGHT и
+`line-width` не действуют (старый конфиг с `alignment: LEFT` остаётся одним блоком, пока
+`split-lines` не задан явно). При взгляде сильно снизу строки сближаются, как и в GHolo:
+помогает `line-spacing: 0.3` или `billboard: VERTICAL`.
+
 **Цвет номера места.** Тег `<place_color>` красит номер по `top.place-colors`:
 
 ```yaml
@@ -158,7 +163,7 @@ top:
     default: "#FFFF55"   # остальные места
 ```
 
-В шаблонах: `"<place_color>#<place></place_color> <display> ..."`. Конфиги, созданные до версии 1.3.0,
+Секция необязательна: без неё действуют эти же цвета. В шаблонах: `"<place_color>#<place></place_color> <display> ..."`. Конфиги, созданные до версии 1.3.0,
 используют `<yellow>#<place>` — замените на `<place_color>#<place></place_color>` в
 `display.hologram.formats`, `display.stand.label` (config.yml) и `top.line`, `top.your-place` (messages.yml).
 Для голограмм других плагинов через PlaceholderAPI есть `%ktops_<тип>_color_<N>%` (цвет в §-кодах):

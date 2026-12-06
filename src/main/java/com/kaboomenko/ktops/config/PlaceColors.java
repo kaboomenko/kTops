@@ -49,9 +49,12 @@ public final class PlaceColors {
                 Placeholder.styling("place_color", color(place)));
     }
 
-    /** Разобрать секцию; null — значения по умолчанию. Ошибки — в warnings. */
+    /**
+     * Разобрать секцию; нет секции или она пустая — значения по умолчанию. Пустой она бывает и у
+     * обновившихся: getConfigurationSection создаёт её из config.yml внутри jar без ключей.
+     */
     public static PlaceColors parse(ConfigurationSection section, List<String> warnings) {
-        if (section == null) {
+        if (section == null || section.getKeys(false).isEmpty()) {
             return DEFAULTS;
         }
         TextColor fallback = NamedTextColor.YELLOW;

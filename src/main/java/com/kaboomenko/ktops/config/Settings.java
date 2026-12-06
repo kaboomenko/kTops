@@ -21,10 +21,11 @@ public final class Settings {
      *
      * @param splitLines  каждая строка — отдельный TextDisplay со своей подложкой (как ряды GHolo)
      * @param lineSpacing расстояние между строками в режиме splitLines, блоков при scale 1
+     * @param billboard   CENTER | VERTICAL | HORIZONTAL | FIXED
      */
     public record TextStyle(float viewRange, boolean seeThrough, boolean shadow, String background,
                             int lineWidth, float scale, boolean fullBright, String alignment,
-                            boolean splitLines, double lineSpacing) {
+                            boolean splitLines, double lineSpacing, String billboard) {
     }
 
     /** Шаблон строк голограммы. */
@@ -133,7 +134,8 @@ public final class Settings {
         snapToBlockCenter = c.getBoolean("display.snap-to-block-center", true);
         hologramCreateYOffset = c.getDouble("display.hologram.create-y-offset", 1.8D);
         hologramStyle = readStyle(c.getConfigurationSection("display.hologram"),
-                new TextStyle(1.0F, false, true, "default", 250, 1.0F, true, "CENTER", true, 0.26D));
+                new TextStyle(1.0F, false, true, "default", 250, 1.0F, true, "CENTER", true, 0.26D, "CENTER"),
+                "display.hologram", warnings);
 
         ConfigurationSection formats = c.getConfigurationSection("display.hologram.formats");
         TextFormat defaultFormat = readFormat(formats == null ? null : formats.getConfigurationSection("default"),
@@ -162,7 +164,8 @@ public final class Settings {
                 emptyHead,
                 c.getBoolean("display.stand.label.enabled", true),
                 c.getDouble("display.stand.label.offset", 1.15D),
-                readStyle(labelSec, new TextStyle(0.6F, false, true, "none", 200, 0.9F, true, "CENTER", false, 0.26D)),
+                readStyle(labelSec, new TextStyle(0.6F, false, true, "none", 200, 0.9F, true, "CENTER", false, 0.26D, "CENTER"),
+                        "display.stand.label", warnings),
                 listOr(labelSec, "lines", List.of("<place_color>#<place></place_color> <display>", "<aqua><value>")),
                 listOr(labelSec, "empty-lines", List.of("<place_color>#<place></place_color> <gray>пусто")));
 
@@ -237,9 +240,20 @@ public final class Settings {
                 placeholdersEmptyName, placeholdersEmptyValue, placeholdersNotRanked, placeholdersCacheSeconds * 1000L);
     }
 
-    private static TextStyle readStyle(ConfigurationSection s, TextStyle d) {
+    private static TextStyle readStyle(ConfigurationSection s, TextStyle d, String path, List<String> warnings) {
         if (s == null) {
             return d;
+        }
+        String alignment = s.getString("alignment", d.alignment()).toUpperCase(Locale.ROOT);
+        boolean splitSet = s.isSet("split-lines");
+        boolean split = s.getBoolean("split-lines", d.splitLines());
+        if (split && !"CENTER".equals(alignment)) {
+            if (splitSet) {
+                warnings.add(path + ": alignment " + alignment + " не действует при split-lines: true — "
+                        + "каждая строка отдельная сущность и центрируется сама");
+            } else {
+                split = false; // старый конфиг с выравниванием по краю: оставляем один общий блок
+            }
         }
         return new TextStyle(
                 (float) s.getDouble("view-range", d.viewRange()),
@@ -249,9 +263,10 @@ public final class Settings {
                 clamp(s.getInt("line-width", d.lineWidth()), 1, 10_000),
                 (float) s.getDouble("scale", d.scale()),
                 s.getBoolean("full-bright", d.fullBright()),
-                s.getString("alignment", d.alignment()).toUpperCase(Locale.ROOT),
-                s.getBoolean("split-lines", d.splitLines()),
-                clampD(s.getDouble("line-spacing", d.lineSpacing()), 0.05D, 5.0D));
+                alignment,
+                split,
+                clampD(s.getDouble("line-spacing", d.lineSpacing()), 0.05D, 5.0D),
+                s.getString("billboard", d.billboard()).toUpperCase(Locale.ROOT));
     }
 
     private static TextFormat readFormat(ConfigurationSection s, TextFormat d) {

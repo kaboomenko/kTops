@@ -77,4 +77,27 @@ class PlaceColorsTest {
             collect(child, out);
         }
     }
+
+    @Test
+    void upgradedConfigWithoutSectionGetsDefaults() throws Exception {
+        // Как на сервере: config.yml пользователя без top.place-colors + значения по умолчанию из jar
+        YamlConfiguration user = new YamlConfiguration();
+        user.loadFromString("top:\n  page-size: 10\n");
+        YamlConfiguration jar = new YamlConfiguration();
+        try (var in = getClass().getClassLoader().getResourceAsStream("config.yml")) {
+            jar.loadFromString(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        }
+        user.setDefaults(jar);
+        List<String> warnings = new ArrayList<>();
+        PlaceColors pc = PlaceColors.parse(user.getConfigurationSection("top.place-colors"), warnings);
+        assertEquals(TextColor.color(0x00FB0A), pc.color(1));
+        assertEquals(TextColor.color(0xFFC400), pc.color(2));
+        assertEquals(TextColor.color(0xFF0034), pc.color(3));
+        assertTrue(warnings.isEmpty());
+        // и сам ресурсный config.yml разбирается в те же цвета
+        PlaceColors fromJar = PlaceColors.parse(jar.getConfigurationSection("top.place-colors"), warnings);
+        assertEquals(TextColor.color(0xFF0034), fromJar.color(10));
+        assertEquals(NamedTextColor.YELLOW, fromJar.color(11));
+        assertTrue(warnings.isEmpty(), warnings.toString());
+    }
 }

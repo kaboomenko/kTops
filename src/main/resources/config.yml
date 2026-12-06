@@ -82,9 +82,14 @@ display:
     alignment: CENTER
     # Каждая строка — отдельный TextDisplay со своей подложкой по ширине текста (как ряды GHolo).
     # false — один TextDisplay и общий прямоугольный фон на всю голограмму.
+    # В этом режиме строки не переносятся (line-width не действует), каждая центрируется сама
+    # (alignment LEFT/RIGHT не действует; если он задан, а split-lines нет — режим выключается).
     split-lines: true
-    # Расстояние между строками в режиме split-lines, блоков (умножается на scale; в GHolo — 0.26)
+    # Расстояние между строками в режиме split-lines, блоков (умножается на scale; в GHolo — 0.26).
+    # При взгляде сильно снизу/сверху строки сближаются — увеличьте до 0.3 или billboard: VERTICAL.
     line-spacing: 0.26
+    # Поворот к игроку: CENTER (как GHolo) | VERTICAL (только вокруг вертикали) | HORIZONTAL | FIXED
+    billboard: CENTER
     formats:
       # Голограмма на несколько мест (например 1-10). Плейсхолдеры:
       #   <top> — название топа, <place> — место, <place_color> — цвет места (top.place-colors),
@@ -130,6 +135,7 @@ display:
       # Строки подписи отдельными сущностями (имеет смысл с фоном: background: default)
       split-lines: false
       line-spacing: 0.26
+      billboard: CENTER
       # Плейсхолдеры те же, что у голограмм
       lines:
         - "<place_color>#<place></place_color> <display>"

@@ -5,6 +5,7 @@ import com.kaboomenko.ktops.config.Settings;
 import com.kaboomenko.ktops.decor.DecorText;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.JoinConfiguration;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -158,7 +159,25 @@ final class TextRows {
         }
     }
 
-    private static boolean isBlank(Component text) {
-        return PlainTextComponentSerializer.plainText().serialize(text).isBlank();
+    /** Пустая строка — без сущности. Пробелы с зачёркиванием/подчёркиванием — видимый разделитель. */
+    static boolean isBlank(Component text) {
+        String plain = PlainTextComponentSerializer.plainText().serialize(text);
+        if (plain.isEmpty()) {
+            return true;
+        }
+        return plain.isBlank() && !hasLineDecoration(text);
+    }
+
+    private static boolean hasLineDecoration(Component c) {
+        if (c.decoration(TextDecoration.STRIKETHROUGH) == TextDecoration.State.TRUE
+                || c.decoration(TextDecoration.UNDERLINED) == TextDecoration.State.TRUE) {
+            return true;
+        }
+        for (Component child : c.children()) {
+            if (hasLineDecoration(child)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

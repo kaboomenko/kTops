@@ -33,11 +33,12 @@ final class DisplayStyles {
 
     static void applyText(TextDisplay display, Settings.TextStyle style, NamespacedKey marker) {
         markBase(display, marker);
-        display.setBillboard(Display.Billboard.CENTER);
+        display.setBillboard(parseBillboard(style.billboard()));
         display.setViewRange(style.viewRange());
         display.setSeeThrough(style.seeThrough());
         display.setShadowed(style.shadow());
-        display.setLineWidth(style.lineWidth());
+        // Строка отдельной сущностью не должна переноситься: перенос растёт вверх и накрыл бы строку выше
+        display.setLineWidth(style.splitLines() ? 100_000 : style.lineWidth());
         display.setAlignment(parseAlignment(style.alignment()));
         applyBackground(display, style.background());
         if (style.scale() > 0 && Math.abs(style.scale() - 1.0F) > 0.001F) {
@@ -46,6 +47,14 @@ final class DisplayStyles {
         }
         if (style.fullBright()) {
             display.setBrightness(new Display.Brightness(15, 15));
+        }
+    }
+
+    private static Display.Billboard parseBillboard(String value) {
+        try {
+            return Display.Billboard.valueOf(value.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException | NullPointerException e) {
+            return Display.Billboard.CENTER;
         }
     }
 
